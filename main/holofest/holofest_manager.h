@@ -74,6 +74,12 @@ public:
     cJSON* BuildRecipeJson(const std::string& target) const;  // "active" or "1".."4" or "custom_1".."custom_4"
 
     void SetPrismMode(bool enable);
+    void TogglePrismMode();
+    void CycleHudMode();
+    int GetOutputVolume() const;
+    int SetOutputVolume(int volume, bool show_osd = true);
+    int AdjustOutputVolume(int delta);
+    void ShowStatusToast(const std::string& text, int64_t duration_ms = 1800);
     void ToggleStageVisibility();
     void SetStageVisible(bool visible);
     bool IsStageVisible() const { return stage_.IsVisible(); }

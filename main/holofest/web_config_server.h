@@ -37,6 +37,7 @@ private:
     static esp_err_t HandlePostTheme(httpd_req_t* req);
     static esp_err_t HandlePostEffect(httpd_req_t* req);
     static esp_err_t HandlePostDisplay(httpd_req_t* req);
+    static esp_err_t HandlePostVolume(httpd_req_t* req);
     static esp_err_t HandlePostSensors(httpd_req_t* req);
     static esp_err_t HandlePostCustomDay(httpd_req_t* req);
     static esp_err_t HandlePostStudioPreview(httpd_req_t* req);

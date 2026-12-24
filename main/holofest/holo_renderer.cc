@@ -208,7 +208,7 @@ bool HoloRenderer::Initialize() {
 
     ESP_LOGI(kTag,
              "Native HD 3D Engine ready in PSRAM: fb=%uB (%dx%d), cloud=%d, edges=%d",
-             static_cast<unsigned>(fb_bytes), kSize, kSize, kMaxCloud, kMaxEdges);
+             static_cast<unsigned>(fb_bytes), kWidth, kHeight, kMaxCloud, kMaxEdges);
     return true;
 }
 
@@ -256,8 +256,8 @@ void HoloRenderer::DecayFrameBuffer(bool /*strong_trail*/) {
 }
 
 void HoloRenderer::AddPixel(int x, int y, int r, int g, int b) {
-    if (static_cast<unsigned>(x) >= static_cast<unsigned>(kSize) ||
-        static_cast<unsigned>(y) >= static_cast<unsigned>(kSize)) {
+    if (static_cast<unsigned>(x) >= static_cast<unsigned>(kWidth) ||
+        static_cast<unsigned>(y) >= static_cast<unsigned>(kHeight)) {
         return;
     }
     if ((r | g | b) <= 0) return;
@@ -267,7 +267,7 @@ void HoloRenderer::AddPixel(int x, int y, int r, int g, int b) {
     const int db = b >> 3;
     if ((dr | dg | db) == 0) return;
 
-    uint16_t& dst = fb_[y * kSize + x];
+    uint16_t& dst = fb_[y * kWidth + x];
     const uint16_t cur = dst;
     int nr = static_cast<int>(cur >> 11) + dr;
     int ng = static_cast<int>((cur >> 5) & 0x3Fu) + dg;
@@ -323,7 +323,7 @@ void HoloRenderer::AddGlow3(int x, int y, int r, int g, int b) {
 }
 
 void HoloRenderer::AddGlow5(int x, int y, int r, int g, int b) {
-    if (x < -2 || x >= kSize + 2 || y < -2 || y >= kSize + 2) return;
+    if (x < -2 || x >= kWidth + 2 || y < -2 || y >= kHeight + 2) return;
     int idx = 0;
     for (int dy = -2; dy <= 2; ++dy) {
         const int py = y + dy;
@@ -412,13 +412,13 @@ void HoloRenderer::DrawSprite(int cx, int cy, const uint8_t* mask, int w, int h,
                               int b, float gain) {
     const int hw = w >> 1;
     const int hh = h >> 1;
-    if (cx + hw < 0 || cx - hw >= kSize || cy + hh < 0 || cy - hh >= kSize) return;
+    if (cx + hw < 0 || cx - hw >= kWidth || cy + hh < 0 || cy - hh >= kHeight) return;
     const int g_fix = std::clamp(static_cast<int>(gain * 256.0f), 0, 512);
     if (g_fix == 0) return;
 
     for (int j = 0; j < h; ++j) {
         const int py = cy - hh + j;
-        if (static_cast<unsigned>(py) >= static_cast<unsigned>(kSize)) continue;
+        if (static_cast<unsigned>(py) >= static_cast<unsigned>(kHeight)) continue;
         const uint8_t* row = mask + j * w;
         for (int i = 0; i < w; ++i) {
             const uint8_t m = row[i];
@@ -442,8 +442,8 @@ void HoloRenderer::DrawHiLine(float x0, float y0, float x1, float y1, int r, int
 
 void HoloRenderer::DrawHiCrystalSnowflake(float cx, float cy, float radius, float rot, float tilt_x,
                                           float tilt_y, int r, int g, int b, float gain) {
-    if (cx + radius + 3.0f < 0.0f || cx - radius - 3.0f >= static_cast<float>(kSize) ||
-        cy + radius + 3.0f < 0.0f || cy - radius - 3.0f >= static_cast<float>(kSize)) {
+    if (cx + radius + 3.0f < 0.0f || cx - radius - 3.0f >= static_cast<float>(kWidth) ||
+        cy + radius + 3.0f < 0.0f || cy - radius - 3.0f >= static_cast<float>(kHeight)) {
         return;
     }
 
@@ -613,13 +613,13 @@ void HoloRenderer::DrawHiSprite2x(int cx, int cy, const uint8_t* mask, int w, in
                                   int b, float gain) {
     const int hw = w;
     const int hh = h;
-    if (cx + hw < 0 || cx - hw >= kSize || cy + hh < 0 || cy - hh >= kSize) return;
+    if (cx + hw < 0 || cx - hw >= kWidth || cy + hh < 0 || cy - hh >= kHeight) return;
     const int g_fix = std::clamp(static_cast<int>(gain * 256.0f), 0, 512);
     if (g_fix == 0) return;
 
     for (int j = 0; j < h; ++j) {
         const int py = cy - hh + j * 2;
-        if (static_cast<unsigned>(py) >= static_cast<unsigned>(kSize - 1)) continue;
+        if (static_cast<unsigned>(py) >= static_cast<unsigned>(kHeight - 1)) continue;
         const uint8_t* row = mask + j * w;
         for (int i = 0; i < w; ++i) {
             const uint8_t m = row[i];
@@ -657,15 +657,15 @@ bool HoloRenderer::Project3D(float x, float y, float z, float cosY, float sinY, 
     // Elevated 18-degree downward camera pitch (cos=0.9511, sin=0.3090) for strong 3D tabletop depth!
     const float ry = y * 0.9511f - rz * 0.3090f;
     const float rz2 = y * 0.3090f + rz * 0.9511f;
-    // Native 360x360 projection (4x sharper pixel resolution than legacy 180x180 upscale!)
+    // Native 384x456 full-prism projection: dramatic enlarged presence filling ~92% prism height!
     const float denom = 2.32f + rz2;
     if (denom < 0.55f) return false;
-    const float inv_z = 444.0f / denom;
+    const float inv_z = 576.0f / denom;
     out_x = static_cast<float>(cx) + rx * inv_z;
     out_y = static_cast<float>(cy) + ry * inv_z;
     out_z = rz2;
-    return (out_x >= 6.0f && out_x <= static_cast<float>(kSize - 7) && out_y >= 6.0f &&
-            out_y <= static_cast<float>(kSize - 7));
+    return (out_x >= 4.0f && out_x <= static_cast<float>(kWidth - 5) && out_y >= 4.0f &&
+            out_y <= static_cast<float>(kHeight - 5));
 }
 
 void HoloRenderer::AddCloudPt(float x, float y, float z, uint8_t col_slot, uint8_t flags,
@@ -1968,14 +1968,14 @@ void HoloRenderer::InitAmbientPool() {
                                          : ((tier == 1) ? RandRange(13.5f, 17.5f)
                                                         : RandRange(18.5f, 23.0f));
             ambient_[i].y = 18.0f + (static_cast<float>(i) + 0.5f) *
-                                        (308.0f / static_cast<float>(ambient_count_));
+                                        (static_cast<float>(kHeight - 52) / static_cast<float>(ambient_count_));
             // Spread naturally across the entire sky width (no stiff side-rail columns!)
-            ambient_[i].x = RandRange(24.0f, 336.0f);
+            ambient_[i].x = RandRange(24.0f, static_cast<float>(kWidth - 24));
         } else if (ambient_[i].kind == SpriteKind::kPetal11 ||
                    ambient_[i].kind == SpriteKind::kMaple13 ||
                    ambient_[i].kind == SpriteKind::kGinkgo13) {
             ambient_[i].y = (static_cast<float>(i) + 0.5f) *
-                            (static_cast<float>(kSize) / static_cast<float>(ambient_count_));
+                            (static_cast<float>(kHeight) / static_cast<float>(ambient_count_));
         }
     }
 }
@@ -2072,33 +2072,34 @@ void HoloRenderer::RespawnAmbient(AmbientItem& it, bool initial_scatter) {
     }
     it.kind = kind;
 
-    // Natural multi-scale snowfall across the full sky with gentle breeze drift!
+    // Natural multi-scale snowfall across the full 360x440 sky with gentle breeze drift!
     if (kind == SpriteKind::kSnowflake15 || kind == SpriteKind::kSnowflake9) {
-        it.x = RandRange(24.0f, 336.0f);
-        it.y = initial_scatter ? RandRange(18.0f, 326.0f) : 12.0f;
+        it.x = RandRange(24.0f, static_cast<float>(kWidth - 24));
+        it.y = initial_scatter ? RandRange(18.0f, static_cast<float>(kHeight - 34)) : 12.0f;
         it.vx = RandRange(-2.2f, 2.2f) * layer_speed;
-        it.vy = RandRange(12.5f, 16.0f) * layer_speed;
+        it.vy = RandRange(14.5f, 18.5f) * layer_speed;
     } else if (kind == SpriteKind::kPetal11 || kind == SpriteKind::kMaple13 ||
                kind == SpriteKind::kGinkgo13) {
         const bool left_side = (NextRand() & 1) != 0;
-        it.x = left_side ? RandRange(26.0f, 110.0f) : RandRange(250.0f, 334.0f);
-        it.y = initial_scatter ? RandRange(26.0f, 310.0f) : 12.0f;
+        it.x = left_side ? RandRange(24.0f, 106.0f) : RandRange(254.0f, 336.0f);
+        it.y = initial_scatter ? RandRange(24.0f, static_cast<float>(kHeight - 46)) : 12.0f;
         it.vx = RandRange(-1.4f, 1.4f) * layer_speed;
-        it.vy = RandRange(11.5f, 16.5f) * layer_speed;
+        it.vy = RandRange(13.0f, 18.5f) * layer_speed;
     } else if (kind == SpriteKind::kRainStreak) {
-        it.x = RandRange(36.0f, 324.0f);
-        it.y = initial_scatter ? RandRange(28.0f, 285.0f) : 22.0f;
+        it.x = RandRange(36.0f, static_cast<float>(kWidth - 36));
+        it.y = initial_scatter ? RandRange(24.0f, static_cast<float>(kHeight - 85)) : 20.0f;
         it.vx = -22.0f * layer_speed;
-        it.vy = 138.0f * layer_speed;
+        it.vy = 158.0f * layer_speed;
     } else if (kind == SpriteKind::kLantern || kind == SpriteKind::kBubble || kind == SpriteKind::kHeart11) {
         const bool left_side = (NextRand() & 1) != 0;
-        it.x = left_side ? RandRange(28.0f, 108.0f) : RandRange(252.0f, 332.0f);
-        it.y = initial_scatter ? RandRange(44.0f, 316.0f) : RandRange(296.0f, 332.0f);
+        it.x = left_side ? RandRange(26.0f, 106.0f) : RandRange(254.0f, 334.0f);
+        it.y = initial_scatter ? RandRange(40.0f, static_cast<float>(kHeight - 44))
+                               : RandRange(static_cast<float>(kHeight - 64), static_cast<float>(kHeight - 28));
         it.vx = RandRange(-1.8f, 1.8f) * layer_speed;
-        it.vy = -RandRange(14.0f, 21.0f) * layer_speed;
+        it.vy = -RandRange(16.0f, 24.0f) * layer_speed;
     } else {
-        it.x = RandRange(32.0f, 328.0f);
-        it.y = RandRange(34.0f, 304.0f);
+        it.x = RandRange(30.0f, static_cast<float>(kWidth - 30));
+        it.y = RandRange(30.0f, static_cast<float>(kHeight - 50));
         it.vx = RandRange(-5.5f, 5.5f) * layer_speed;
         it.vy = RandRange(-4.5f, 4.5f) * layer_speed;
     }
@@ -2129,7 +2130,7 @@ void HoloRenderer::SpawnFirework(float cx, float cy, bool launch_from_bottom, ui
     b.active = true;
     b.rising = launch_from_bottom;
     b.rx = cx;
-    b.ry = launch_from_bottom ? 326.0f : cy;
+    b.ry = launch_from_bottom ? static_cast<float>(kHeight - 36) : cy;
     b.target_y = cy;
     b.age = 0.0f;
     b.duration = 1.78f;
@@ -2154,22 +2155,22 @@ void HoloRenderer::SpawnLightning(float start_x) {
     lightning_.active = true;
     lightning_.timer = 0.0f;
     lightning_.duration = 0.42f;
-    int x = (start_x >= 0.0f) ? std::clamp(static_cast<int>(start_x), 48, kSize - 48)
-                              : static_cast<int>(RandRange(100.0f, 260.0f));
+    int x = (start_x >= 0.0f) ? std::clamp(static_cast<int>(start_x), 48, kWidth - 48)
+                              : static_cast<int>(RandRange(96.0f, 264.0f));
     int y = 8;
     for (int i = 0; i < 10; ++i) {
         lightning_.pts_x[i] = static_cast<int16_t>(x);
         lightning_.pts_y[i] = static_cast<int16_t>(y);
-        x = std::clamp(x + static_cast<int>(RandRange(-32.0f, 32.0f)), 24, kSize - 24);
-        y += 32;
+        x = std::clamp(x + static_cast<int>(RandRange(-32.0f, 32.0f)), 24, kWidth - 24);
+        y += 40;
     }
     int fx = lightning_.pts_x[3], fy = lightning_.pts_y[3];
     const int dir = (NextRand() & 1) ? 1 : -1;
     for (int i = 0; i < 5; ++i) {
         lightning_.fork_x[i] = static_cast<int16_t>(fx);
         lightning_.fork_y[i] = static_cast<int16_t>(fy);
-        fx = std::clamp(fx + dir * static_cast<int>(RandRange(10.0f, 26.0f)), 16, kSize - 16);
-        fy += 24;
+        fx = std::clamp(fx + dir * static_cast<int>(RandRange(10.0f, 26.0f)), 16, kWidth - 16);
+        fy += 28;
     }
     SpawnRipple(0.0f, 0.0f, 2, 0.85f);
 }
@@ -2188,16 +2189,17 @@ void HoloRenderer::TriggerBlowScatter(float strength) {
 }
 
 void HoloRenderer::TriggerEffect(EffectType effect, int64_t now_ms) {
-    TriggerEffectAt(effect, now_ms, 180.0f, 140.0f, false);
+    TriggerEffectAt(effect, now_ms, static_cast<float>(kWidth) * 0.5f,
+                    static_cast<float>(kHeight) * 0.36f, false);
 }
 
 void HoloRenderer::TriggerEffectAt(EffectType effect, int64_t now_ms, float fx, float fy,
                                    bool has_pos) {
     if (!IsReady() || effect == EffectType::kNone) return;
-    const float tx = std::clamp(fx, 48.0f, static_cast<float>(kSize - 48));
-    const float ty = std::clamp(fy, 48.0f, static_cast<float>(kSize - 48));
-    const float rx = std::clamp((tx - 180.0f) / 145.0f, -0.62f, 0.62f);
-    const float rz = std::clamp((ty - 210.0f) / 145.0f, -0.48f, 0.48f);
+    const float tx = std::clamp(fx, 44.0f, static_cast<float>(kWidth - 44));
+    const float ty = std::clamp(fy, 44.0f, static_cast<float>(kHeight - 44));
+    const float rx = std::clamp((tx - static_cast<float>(kWidth) * 0.5f) / 145.0f, -0.62f, 0.62f);
+    const float rz = std::clamp((ty - static_cast<float>(kHeight) * 0.58f) / 165.0f, -0.48f, 0.48f);
 
     switch (effect) {
         case EffectType::kSparkle:
@@ -2269,10 +2271,10 @@ void HoloRenderer::TriggerEffectAt(EffectType effect, int64_t now_ms, float fx, 
                 it.active = 1; it.kind = SpriteKind::kLantern;
                 it.x = has_pos ? std::clamp(tx + RandRange(-45.0f, 45.0f), 42.0f, 318.0f)
                                : RandRange(48.0f, 312.0f);
-                it.y = has_pos ? std::clamp(ty + RandRange(-15.0f, 30.0f), 90.0f, 326.0f)
-                               : RandRange(280.0f, 326.0f);
+                it.y = has_pos ? std::clamp(ty + RandRange(-15.0f, 30.0f), 90.0f, static_cast<float>(kHeight - 36))
+                               : RandRange(static_cast<float>(kHeight - 96), static_cast<float>(kHeight - 36));
                 it.z = 0.0f;
-                it.vx = RandRange(-5.0f, 5.0f); it.vy = -RandRange(26.0f, 40.0f);
+                it.vx = RandRange(-5.0f, 5.0f); it.vy = -RandRange(28.0f, 44.0f);
                 it.color_slot = 1; it.life = 0.0f; it.max_life = 6.5f;
             }
             break;
@@ -2302,13 +2304,14 @@ void HoloRenderer::TriggerEffectAt(EffectType effect, int64_t now_ms, float fx, 
             for (int i = ambient_count_; i < std::min(kMaxAmbient, ambient_count_ + 12); ++i) {
                 AmbientItem& it = ambient_[i];
                 it.active = 1; it.kind = SpriteKind::kSmoke;
-                it.x = 180.0f + RandRange(-32.0f, 32.0f); it.y = 126.0f + RandRange(-10.0f, 8.0f);
-                it.z = 0.2f; it.vx = RandRange(-7.0f, 7.0f); it.vy = -RandRange(24.0f, 42.0f);
+                it.x = static_cast<float>(kWidth) * 0.5f + RandRange(-34.0f, 34.0f);
+                it.y = static_cast<float>(kHeight) * 0.34f + RandRange(-12.0f, 10.0f);
+                it.z = 0.2f; it.vx = RandRange(-7.0f, 7.0f); it.vy = -RandRange(26.0f, 44.0f);
                 it.color_slot = 2; it.life = 0.0f; it.max_life = 2.5f;
             }
-            SpawnFirework(96.0f, 78.0f, false, 0xFDE68A, 0xF472B6);
+            SpawnFirework(96.0f, 76.0f, false, 0xFDE68A, 0xF472B6);
             SpawnFirework(264.0f, 72.0f, false, 0x67E8F9, 0xFDE68A);
-            SpawnFirework(180.0f, 54.0f, false, 0xFFB84D, 0xFFFFFF);
+            SpawnFirework(180.0f, 52.0f, false, 0xFFB84D, 0xFFFFFF);
             break;
         default: break;
     }
@@ -2327,8 +2330,8 @@ void HoloRenderer::RenderBaseRings(float t_sec, int cx, int cy, float gain, floa
     const float ped_ease = 1.0f - (1.0f - ped_u) * (1.0f - ped_u) * (1.0f - ped_u);
     if (ped_ease <= 0.01f) return;
 
-    const float base_y = 0.54f;
-    // Triple-ring luxury astrolabe projection pedestal (ultra-fine high-res native 360x360 rings!)
+    const float base_y = 0.50f;
+    // Triple-ring luxury astrolabe projection pedestal (ultra-fine high-res native 384x456 rings!)
     const float ring_radii[3] = {0.65f * ped_ease, 0.48f * ped_ease, 0.30f * ped_ease};
     const int ring_dots[3] = {104, 72, 40};
     const float ring_speeds[3] = {0.48f, -0.78f, 1.15f};
@@ -2601,8 +2604,8 @@ void HoloRenderer::RenderDoodleMotif(float t_sec, int cx, int cy, float gain) {
     bool has = false;
     for (int i = 0; i < cnt; ++i) {
         const DoodlePoint& dp = recipe_.doodle_points[i];
-        const float x = static_cast<float>(cx - 144) + (static_cast<float>(dp.x) * 288.0f / 255.0f) + sx;
-        const float y = static_cast<float>(cy - 148) + (static_cast<float>(dp.y) * 288.0f / 255.0f) + fy;
+        const float x = static_cast<float>(cx - 168) + (static_cast<float>(dp.x) * 336.0f / 255.0f) + sx;
+        const float y = static_cast<float>(cy - 180) + (static_cast<float>(dp.y) * 360.0f / 255.0f) + fy;
         uint8_t r, g, b;
         UnpackRgb(recipe_.doodle_palette[dp.color_idx % SceneRecipe::kDoodlePaletteSize], r, g, b);
         if ((dp.flags & 1u) != 0 || !has) {
@@ -2653,7 +2656,7 @@ void HoloRenderer::RenderHeroOverlays(float t_sec, float /*cosY*/, float /*sinY*
         if (crown_u <= 0.01f) return;
         float sx, sy, sz;
         if (Project3D(0.0f, -0.74f, 0.0f, 1.0f, 0.0f, cx, cy, sx, sy, sz)) {
-            DrawFivePointGoldStar(sx, sy, 18.5f, t_sec, gain * crown_u * 1.15f);
+            DrawFivePointGoldStar(sx, sy, 23.0f, t_sec, gain * crown_u * 1.15f);
         }
     } else if (recipe_.builtin_template == VisualTemplate::kHalloween) {
         const float ghost_u = std::clamp((intro_t_ - 2.2f) / 1.2f, 0.0f, 1.0f);
@@ -2661,7 +2664,7 @@ void HoloRenderer::RenderHeroOverlays(float t_sec, float /*cosY*/, float /*sinY*
         uint8_t gr, gg, gb;
         ResolveColor(2, gr, gg, gb);
         for (int i = 0; i < 2; ++i) {
-            const float gx = (i == 0 ? -0.78f : 0.78f) + FastSin(t_sec * 1.4f + i * 3.1f) * 0.10f;
+            const float gx = (i == 0 ? -0.68f : 0.68f) + FastSin(t_sec * 1.4f + i * 3.1f) * 0.08f;
             const float gy = -0.22f + FastCos(t_sec * 2.0f + i * 2.0f) * 0.14f;
             float sx, sy, sz;
             if (Project3D(gx, gy, 0.15f, 1.0f, 0.0f, cx, cy, sx, sy, sz)) {
@@ -2692,12 +2695,13 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
         const float prev_x = it.x, prev_y = it.y;
         if (it.kind == SpriteKind::kRainStreak) {
             it.x += it.vx * dt_sec; it.y += it.vy * dt_sec;
-            if (it.y > 268.0f && it.y < 306.0f && (NextRand() % 4 == 0)) {
-                const float rx = (it.x - 180.0f) * (1.0f / 128.0f);
+            if (it.y > static_cast<float>(kHeight - 102) && it.y < static_cast<float>(kHeight - 54) &&
+                (NextRand() % 4 == 0)) {
+                const float rx = (it.x - static_cast<float>(kWidth) * 0.5f) * (1.0f / 138.0f);
                 const float rz = RandRange(-0.4f, 0.4f);
                 if (rx * rx + rz * rz < 0.56f) SpawnRipple(rx, rz, 0, RandRange(0.20f, 0.36f));
             }
-            if (it.y > 304.0f || it.x < 6.0f) {
+            if (it.y > static_cast<float>(kHeight - 52) || it.x < 6.0f) {
                 if (i < ambient_count_) RespawnAmbient(it, false);
                 else it.active = 0;
                 continue;
@@ -2705,10 +2709,10 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
         } else if (it.kind == SpriteKind::kFirefly) {
             it.x += (it.vx + FastSin(t_sec * 1.3f + it.phase) * 14.0f) * dt_sec;
             it.y += (it.vy + FastCos(t_sec * 1.1f + it.phase) * 12.0f) * dt_sec;
-            if (it.x < 18.0f || it.x > kSize - 18.0f) it.vx = -it.vx;
-            if (it.y < 24.0f || it.y > kSize - 28.0f) it.vy = -it.vy;
+            if (it.x < 18.0f || it.x > static_cast<float>(kWidth - 18)) it.vx = -it.vx;
+            if (it.y < 24.0f || it.y > static_cast<float>(kHeight - 28)) it.vy = -it.vy;
         } else if (it.kind == SpriteKind::kSnowflake15 || it.kind == SpriteKind::kSnowflake9) {
-            // Natural organic fluttering drift across the sky with 2-harmonic winter breeze!
+            // Natural organic fluttering drift across the tall 360x440 sky with 2-harmonic winter breeze!
             const float breeze_mul = (it.z > 0.30f) ? 0.55f : ((it.z < -0.30f) ? 1.25f : 0.90f);
             const float sway =
                 (FastSin(t_sec * 0.75f + it.phase) * (storm ? 22.0f : 7.5f) +
@@ -2716,12 +2720,12 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
                 breeze_mul;
             it.x += (it.vx + sway) * dt_sec;
             it.y += it.vy * dt_sec * (storm ? 2.0f : 1.0f);
-            if (it.x < 16.0f) it.x = 344.0f;
-            else if (it.x > 344.0f) it.x = 16.0f;
-            if (it.y > 340.0f) {
+            if (it.x < 16.0f) it.x = static_cast<float>(kWidth - 16);
+            else if (it.x > static_cast<float>(kWidth - 16)) it.x = 16.0f;
+            if (it.y > static_cast<float>(kHeight - 20)) {
                 if (i < ambient_count_) {
                     // Seamless continuous wrap to top with fresh horizontal position (zero pop-in!)
-                    it.x = RandRange(24.0f, 336.0f);
+                    it.x = RandRange(24.0f, static_cast<float>(kWidth - 24));
                     it.y = 12.0f;
                     it.phase = RandRange(0.0f, kTwoPi);
                 } else {
@@ -2733,9 +2737,9 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
             const float sway = FastSin(t_sec * 1.1f + it.phase) * (storm ? 26.0f : 4.0f);
             it.x += (it.vx + sway) * dt_sec;
             it.y += it.vy * dt_sec * (storm ? 2.2f : 1.0f);
-            if (it.x < -16.0f) it.x = static_cast<float>(kSize + 14);
-            if (it.x > kSize + 16.0f) it.x = -14.0f;
-            if (it.y > kSize + 18.0f || it.y < -24.0f) {
+            if (it.x < -16.0f) it.x = static_cast<float>(kWidth + 14);
+            if (it.x > static_cast<float>(kWidth + 16)) it.x = -14.0f;
+            if (it.y > static_cast<float>(kHeight + 18) || it.y < -24.0f) {
                 if (i < ambient_count_) RespawnAmbient(it, false);
                 else it.active = 0;
                 continue;
@@ -2747,9 +2751,9 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
         // Soft 4-edge safe-zone fade (28px soft feather on all 4 borders -> ZERO hard edge-clipping!)
         float edge_env = 1.0f;
         if (it.x < 36.0f) edge_env = std::min(edge_env, std::clamp((it.x - 10.0f) / 26.0f, 0.0f, 1.0f));
-        else if (it.x > 324.0f) edge_env = std::min(edge_env, std::clamp((350.0f - it.x) / 26.0f, 0.0f, 1.0f));
+        else if (it.x > static_cast<float>(kWidth - 36)) edge_env = std::min(edge_env, std::clamp((static_cast<float>(kWidth - 10) - it.x) / 26.0f, 0.0f, 1.0f));
         if (it.y < 38.0f) edge_env = std::min(edge_env, std::clamp((it.y - 10.0f) / 28.0f, 0.0f, 1.0f));
-        else if (it.y > 316.0f) edge_env = std::min(edge_env, std::clamp((346.0f - it.y) / 30.0f, 0.0f, 1.0f));
+        else if (it.y > static_cast<float>(kHeight - 40)) edge_env = std::min(edge_env, std::clamp((static_cast<float>(kHeight - 12) - it.y) / 28.0f, 0.0f, 1.0f));
         if (edge_env <= 0.02f) continue;
 
         // 3-layer parallax brightness & size: Far (+0.65) gentle/small, Mid (0) crisp, Near (-0.65) bright/bold!
@@ -2860,9 +2864,9 @@ void HoloRenderer::UpdateAndRenderFireworks(float dt_sec, float gain) {
             // Soft border feather so firework rays fade gently instead of flat-clipping at edges!
             float f_env = 1.0f;
             if (ray.x < 34.0f) f_env = std::min(f_env, std::clamp((ray.x - 8.0f) / 26.0f, 0.0f, 1.0f));
-            else if (ray.x > 326.0f) f_env = std::min(f_env, std::clamp((352.0f - ray.x) / 26.0f, 0.0f, 1.0f));
+            else if (ray.x > static_cast<float>(kWidth - 34)) f_env = std::min(f_env, std::clamp((static_cast<float>(kWidth - 8) - ray.x) / 26.0f, 0.0f, 1.0f));
             if (ray.y < 34.0f) f_env = std::min(f_env, std::clamp((ray.y - 8.0f) / 26.0f, 0.0f, 1.0f));
-            else if (ray.y > 326.0f) f_env = std::min(f_env, std::clamp((352.0f - ray.y) / 26.0f, 0.0f, 1.0f));
+            else if (ray.y > static_cast<float>(kHeight - 34)) f_env = std::min(f_env, std::clamp((static_cast<float>(kHeight - 8) - ray.y) / 26.0f, 0.0f, 1.0f));
             if (f_env <= 0.02f) continue;
             const float rf = fade * f_env;
             const float tx = ray.x - ray.vx * tail_s;
@@ -3003,11 +3007,11 @@ void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int bu
     for (int i = 0; i < kMaxBursts && !any_burst; ++i)
         if (bursts_[i].active) any_burst = true;
 
-    // ---- Unified Native 360x360 HD Render Pipeline (Zero Block Upscaling, 4x Sharper!) ----
+    // ---- Unified Native 384x456 Full-Prism HD Render Pipeline ----
     DecayFrameBuffer(any_burst);
 
-    const int cx = (kSize / 2) + burn_dx;
-    const int cy = (kSize / 2) + 2 + burn_dy;
+    const int cx = (kWidth / 2) + burn_dx;
+    const int cy = (kHeight / 2) + 10 + burn_dy;
 
     RenderBaseRings(t_sec, cx, cy, total_gain, intro_u);
     if (!weather_mode_ && recipe_.motif_mode == MotifMode::kNeonDoodle) {
@@ -3024,7 +3028,7 @@ void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int bu
     UpdateAndRenderAmbient(dt, t_sec, total_gain, now_ms);
     UpdateAndRenderFireworks(dt, total_gain);
     UpdateAndRenderLightning(dt, total_gain);
-    UpdateAndRenderGhostPop(dt, (kSize / 2) + burn_dx, (kSize / 2) + 16 + burn_dy, total_gain);
+    UpdateAndRenderGhostPop(dt, (kWidth / 2) + burn_dx, (kHeight / 2) + 16 + burn_dy, total_gain);
 }
 
 }  // namespace holofest

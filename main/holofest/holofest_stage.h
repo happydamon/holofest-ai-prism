@@ -19,15 +19,15 @@ class LvglFont;
 namespace holofest {
 
 // Pure-black (#000000) 480x480 holographic prism stage backed by HoloRenderer:
-// - Top: Custom ultra-thin glowing neon vector architectural clock (240x36 PSRAM buffer).
-// - Center: 1:1 360x360 RGB565 PSRAM hybrid 3D hologram (180x180 lush cloud x2 + 360x360 crisp overlay).
-// - Bottom: Traditional Chinese seal stamp + poetic 4-char cultural motif plaque ("节 | 圣诞节 · 星辉圣树").
-// - No voice subtitles: during xiaozhi voice activity, yields cleanly to a sleek 7-bar neon wave.
+// - Center: Tall 1:1 360x440 RGB565 PSRAM 3D hologram stretching near top & bottom edges.
+// - Left Flank: Sleek vertical glowing neon architectural clock (48x124 PSRAM buffer).
+// - Right Flank: Traditional Chinese vertical scroll colophon (cinnabar seal + vertical KaiTi).
+// - Top Pill: Transient OSD toast (1.8s) for physical button volume / prism / HUD feedback.
 class HoloFestStage {
 public:
     static constexpr int kScreenSize = 480;
-    static constexpr int kClockW = 240;
-    static constexpr int kClockH = 36;
+    static constexpr int kClockW = 44;
+    static constexpr int kClockH = 124;
 
     using EdgeTapCallback = std::function<void(int rx, int ry)>;
     using EdgeSwipeCallback = std::function<void(int delta)>;
@@ -52,6 +52,7 @@ public:
     void SetEdgeSubtitle(const std::string& text);
     void SetHudMode(const std::string& mode);  // "always" | "auto_hide" | "off"
     void WakeHud(int64_t duration_ms = 3000);
+    void ShowOsdToast(const std::string& text, int64_t duration_ms = 1800);
 
     void SetEdgeCallbacks(EdgeTapCallback on_tap, EdgeSwipeCallback on_swipe,
                           EdgeLongPressCallback on_long_press,
@@ -72,6 +73,7 @@ private:
     void RenderClockVector(int hour, int minute, bool colon_bright, uint32_t accent_hex);
     void UpdateFooterPlaque();
     void UpdateHudFade(float dt_sec, int64_t now_ms, bool force = false);
+    void UpdateOsdToast(int64_t now_ms);
     void WakeHudLocked(int64_t now_ms, int64_t duration_ms = 3000);
     void UpdateVoiceWave(float t_sec);
 
@@ -82,18 +84,23 @@ private:
     lv_obj_t* stage_img_ = nullptr;
     lv_image_dsc_t img_dsc_{};
 
-    // Top custom ultra-thin glowing neon vector architectural clock (PSRAM)
+    // Left flank custom vertical glowing neon architectural clock (PSRAM)
     lv_obj_t* clock_img_ = nullptr;
     lv_image_dsc_t clock_dsc_{};
     uint16_t* clock_fb_ = nullptr;
 
-    // Bottom traditional Chinese cinnabar seal + dual-layer KaiTi calligraphy art plaque
+    // Right flank traditional Chinese cinnabar seal + vertical KaiTi calligraphy scroll colophon
     lv_obj_t* footer_box_ = nullptr;
     lv_obj_t* seal_box_ = nullptr;
     lv_obj_t* seal_label_ = nullptr;
     lv_obj_t* title_wrap_ = nullptr;
     lv_obj_t* footer_glow_label_ = nullptr;
     lv_obj_t* footer_label_ = nullptr;
+
+    // Transient top pill OSD toast for hardware button feedback (volume, prism mirror, HUD cycle)
+    lv_obj_t* osd_box_ = nullptr;
+    lv_obj_t* osd_label_ = nullptr;
+    int64_t osd_until_ms_ = 0;
 
     lv_obj_t* voice_bar_box_ = nullptr;
     lv_obj_t* voice_bars_[7] = {};

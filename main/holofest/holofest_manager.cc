@@ -8,7 +8,9 @@
 #include <esp_log.h>
 
 #include "application.h"
+#include "audio_codec.h"
 #include "audio_service.h"
+#include "board.h"
 #include "device_state.h"
 #include "display.h"
 
@@ -45,13 +47,13 @@ void HoloFestManager::InitializeHardware(i2c_master_bus_handle_t i2c_bus, Displa
     motion_.Initialize(
         i2c_bus_,
         [this](float nx, float ny) {
-            const float fx = 180.0f + nx * 124.0f;
-            const float fy = 180.0f + ny * 124.0f;
+            const float fx = static_cast<float>(HoloRenderer::kWidth) * 0.5f + nx * 124.0f;
+            const float fy = static_cast<float>(HoloRenderer::kHeight) * 0.5f + ny * 150.0f;
             Application::GetInstance().Schedule([this, fx, fy]() { HandleTapAt(fx, fy); });
         },
         [this](float nx, float ny) {
-            const float fx = 180.0f + nx * 124.0f;
-            const float fy = 180.0f + ny * 124.0f;
+            const float fx = static_cast<float>(HoloRenderer::kWidth) * 0.5f + nx * 124.0f;
+            const float fy = static_cast<float>(HoloRenderer::kHeight) * 0.5f + ny * 150.0f;
             Application::GetInstance().Schedule([this, fx, fy]() { HandleDoubleTapAt(fx, fy); });
         });
 
@@ -661,7 +663,10 @@ void HoloFestManager::TriggerEffect(EffectType effect, bool ensure_stage_visible
     });
 }
 
-void HoloFestManager::HandleTap() { HandleTapAt(180.0f, 140.0f); }
+void HoloFestManager::HandleTap() {
+    HandleTapAt(static_cast<float>(HoloRenderer::kWidth) * 0.5f,
+                static_cast<float>(HoloRenderer::kHeight) * 0.36f);
+}
 
 void HoloFestManager::HandleTapAt(float fx, float fy) {
     if (!stage_.IsVisible()) return;
@@ -680,7 +685,10 @@ void HoloFestManager::HandleTapAt(float fx, float fy) {
     stage_.TriggerEffectAt(eff, fx, fy);
 }
 
-void HoloFestManager::HandleDoubleTap() { HandleDoubleTapAt(180.0f, 120.0f); }
+void HoloFestManager::HandleDoubleTap() {
+    HandleDoubleTapAt(static_cast<float>(HoloRenderer::kWidth) * 0.5f,
+                      static_cast<float>(HoloRenderer::kHeight) * 0.30f);
+}
 
 void HoloFestManager::HandleDoubleTapAt(float fx, float fy) {
     if (!stage_.IsVisible()) return;
@@ -717,8 +725,79 @@ void HoloFestManager::HandleBlow() {
 
 void HoloFestManager::SetPrismMode(bool enable) {
     const auto cfg = config_.UpdateMirror(enable, false);
-    Application::GetInstance().Schedule(
-        [this, cfg]() { optical_display_.SetPrismMirror(cfg.mirror_x, cfg.mirror_y); });
+    Application::GetInstance().Schedule([this, cfg]() {
+        optical_display_.SetPrismMirror(cfg.mirror_x, cfg.mirror_y);
+        ShowStatusToast(cfg.mirror_x ? "棱镜镜像：开" : "棱镜镜像：关");
+    });
+}
+
+void HoloFestManager::TogglePrismMode() {
+    const auto cur = config_.Get();
+    const bool enable = !(cur.mirror_x || cur.mirror_y);
+    SetPrismMode(enable);
+}
+
+void HoloFestManager::CycleHudMode() {
+    const auto cur = config_.Get();
+    std::string next_mode = "auto_hide";
+    const char* label = "文字：3秒淡出";
+    if (cur.hud_mode == "always") {
+        next_mode = "auto_hide";
+        label = "文字：3秒淡出";
+    } else if (cur.hud_mode == "auto_hide") {
+        next_mode = "off";
+        label = "文字：隐藏";
+    } else {
+        next_mode = "always";
+        label = "文字：常驻";
+    }
+    const auto cfg = config_.UpdateDisplay(cur.mirror_x, cur.mirror_y, cur.brightness,
+                                           cur.burn_in_protect, cur.stage_active, next_mode,
+                                           cur.screen_rotation);
+    std::string toast_msg(label);
+    Application::GetInstance().Schedule([this, cfg, toast_msg = std::move(toast_msg)]() {
+        stage_.SetHudMode(cfg.hud_mode);
+        ShowStatusToast(toast_msg);
+    });
+}
+
+int HoloFestManager::GetOutputVolume() const {
+    auto* codec = Board::GetInstance().GetAudioCodec();
+    if (codec == nullptr) return 70;
+    return std::clamp(codec->output_volume(), 0, 100);
+}
+
+int HoloFestManager::SetOutputVolume(int volume, bool show_osd) {
+    const int clamped = std::clamp(volume, 0, 100);
+    Application::GetInstance().Schedule([this, clamped, show_osd]() {
+        if (auto* codec = Board::GetInstance().GetAudioCodec()) {
+            codec->SetOutputVolume(clamped);
+        }
+        if (show_osd) {
+            char buf[32];
+            if (clamped == 0) {
+                std::snprintf(buf, sizeof(buf), "音量：静音");
+            } else {
+                std::snprintf(buf, sizeof(buf), "音量 %d%%", clamped);
+            }
+            ShowStatusToast(buf);
+        }
+    });
+    return clamped;
+}
+
+int HoloFestManager::AdjustOutputVolume(int delta) {
+    const int cur = GetOutputVolume();
+    const int target = std::clamp(cur + delta, 0, 100);
+    return SetOutputVolume(target, true);
+}
+
+void HoloFestManager::ShowStatusToast(const std::string& text, int64_t duration_ms) {
+    if (stage_.IsVisible()) {
+        stage_.ShowOsdToast(text, duration_ms);
+    } else if (display_ != nullptr) {
+        display_->ShowNotification(text, static_cast<int>(duration_ms));
+    }
 }
 
 void HoloFestManager::ToggleStageVisibility() { SetStageVisible(!stage_.IsVisible()); }
@@ -808,6 +887,7 @@ cJSON* HoloFestManager::BuildMcpStatusJson() const {
     }
     cJSON_AddBoolToObject(root, "weather_preview", wx_prev);
     cJSON_AddBoolToObject(root, "stage_active", stage_.IsVisible());
+    cJSON_AddNumberToObject(root, "volume", GetOutputVolume());
     cJSON_AddStringToObject(root, "hud_mode", cfg.hud_mode.c_str());
     cJSON_AddBoolToObject(root, "prism_mirror_x", cfg.mirror_x);
     cJSON_AddBoolToObject(root, "prism_mirror_y", cfg.mirror_y);
@@ -889,6 +969,7 @@ cJSON* HoloFestManager::BuildWebStatusJson() const {
     cJSON_AddBoolToObject(root, "mirror_x", cfg.mirror_x);
     cJSON_AddBoolToObject(root, "mirror_y", cfg.mirror_y);
     cJSON_AddNumberToObject(root, "brightness", cfg.brightness);
+    cJSON_AddNumberToObject(root, "volume", GetOutputVolume());
     cJSON_AddBoolToObject(root, "burn_in_protect", cfg.burn_in_protect);
     cJSON_AddStringToObject(root, "hud_mode", cfg.hud_mode.c_str());
     cJSON_AddBoolToObject(root, "hud_auto_hide", cfg.hud_mode == "auto_hide");

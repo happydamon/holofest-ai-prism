@@ -14,7 +14,9 @@
 #include "holofest/holofest_manager.h"
 #include "holofest/holofest_mcp.h"
 
+#include <atomic>
 #include <esp_log.h>
+#include <esp_timer.h>
 #include <esp_lcd_panel_vendor.h>
 #include <driver/i2c_master.h>
 #include <driver/spi_master.h>
@@ -31,7 +33,11 @@ class Pmic : public Axp2101 {
 public:
     Pmic(i2c_master_bus_handle_t i2c_bus, uint8_t addr) : Axp2101(i2c_bus, addr) {
         WriteReg(0x22, 0b110); // PWRON > OFFLEVEL as POWEROFF Source enable
-        WriteReg(0x27, 0x10);  // hold 4s to power off
+        WriteReg(0x27, 0x10);  // hold 6s to power off, IRQLEVEL = 1.0s
+
+        // Enable PKEY short press (bit 2 = 0x04) & long press (bit 3 = 0x08) IRQ latches for PWR button
+        WriteReg(0x41, ReadReg(0x41) | 0x0C);
+        WriteReg(0x49, 0x0F);  // Clear any stale boot-time PKEY flags
 
         // Disable All DCs but DC1
         WriteReg(0x80, 0x01);
@@ -53,6 +59,16 @@ public:
         WriteReg(0x61, 0x02); // set Main battery precharge current to 50mA
         WriteReg(0x62, 0x08); // set Main battery charger current to 400mA ( 0x08-200mA, 0x09-300mA, 0x0A-400mA )
         WriteReg(0x63, 0x01); // set Main battery term charge current to 25mA
+    }
+
+    // Read & clear latched AXP2101 PWR key IRQ flags (bit 2 = PKEY_SHORT, bit 3 = PKEY_LONG)
+    uint8_t PollPowerKeyEvents() {
+        uint8_t st = ReadReg(0x49);
+        uint8_t pkey = st & 0x0C;
+        if (pkey != 0) {
+            WriteReg(0x49, pkey);
+        }
+        return pkey;
     }
 };
 
@@ -222,10 +238,15 @@ private:
     i2c_master_bus_handle_t i2c_bus_;
     Pmic* pmic_ = nullptr;
     Button boot_button_;
+    Button user_button_;
     CustomLcdDisplay* display_;
     CustomBacklight* backlight_;
     esp_io_expander_handle_t io_expander = NULL;
     PowerSaveTimer* power_save_timer_;
+    esp_timer_handle_t pwr_poll_timer_ = nullptr;
+    std::atomic<bool> pwr_poll_pending_{false};
+    int pwr_pending_clicks_ = 0;
+    int64_t pwr_last_short_ms_ = 0;
 
     void InitializePowerSaveTimer() {
         power_save_timer_ = new PowerSaveTimer(-1, 60, 300);
@@ -330,6 +351,88 @@ private:
                 holofest::HoloFestManager::GetInstance().HandleDoubleTap();
             },
             3);
+
+        // Physical KEY button (GPIO18): Volume Up / Prism Mirror Toggle / HUD Cycle / View Switch
+        user_button_.OnClick([this]() {
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
+            holofest::HoloFestManager::GetInstance().AdjustOutputVolume(10);
+        });
+
+        user_button_.OnDoubleClick([this]() {
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
+            holofest::HoloFestManager::GetInstance().TogglePrismMode();
+        });
+
+        user_button_.OnLongPress([this]() {
+            if (power_save_timer_ != nullptr) {
+                power_save_timer_->WakeUp();
+            }
+            holofest::HoloFestManager::GetInstance().CycleHudMode();
+        });
+
+        user_button_.OnMultipleClick(
+            [this]() {
+                if (power_save_timer_ != nullptr) {
+                    power_save_timer_->WakeUp();
+                }
+                holofest::HoloFestManager::GetInstance().SwitchView("toggle", true);
+            },
+            3);
+
+        // Physical PWR button (AXP2101 PEK via I2C 0x49):
+        // Single click = Volume Down (-10%), Double click = Cycle HUD Mode,
+        // ~1.2s Long press = Toggle Prism Mirror (holding 6s retains HW power-off!).
+        esp_timer_create_args_t pwr_timer_args = {
+            .callback = &WaveshareEsp32s3TouchAMOLED2inch16::OnPwrPollTimer,
+            .arg = this,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "pwr_key_poll",
+            .skip_unhandled_events = true,
+        };
+        if (esp_timer_create(&pwr_timer_args, &pwr_poll_timer_) == ESP_OK) {
+            esp_timer_start_periodic(pwr_poll_timer_, 75000ULL);  // 75ms lightweight poll
+        }
+    }
+
+    static void OnPwrPollTimer(void* arg) {
+        auto* self = static_cast<WaveshareEsp32s3TouchAMOLED2inch16*>(arg);
+        if (self == nullptr || self->pmic_ == nullptr) return;
+        if (self->pwr_poll_pending_.exchange(true)) return;
+        Application::GetInstance().Schedule([self]() {
+            self->PollPwrButton();
+            self->pwr_poll_pending_.store(false);
+        });
+    }
+
+    void PollPwrButton() {
+        if (pmic_ == nullptr) return;
+        const uint8_t ev = pmic_->PollPowerKeyEvents();
+        const int64_t now_ms = esp_timer_get_time() / 1000;
+
+        if (ev & 0x08) {  // AXP2101 PKEY_LONG (~1.0-1.5s hold) -> Toggle Prism Mirror Mode
+            pwr_pending_clicks_ = 0;
+            if (power_save_timer_ != nullptr) power_save_timer_->WakeUp();
+            holofest::HoloFestManager::GetInstance().TogglePrismMode();
+            return;
+        }
+        if (ev & 0x04) {  // AXP2101 PKEY_SHORT
+            if (power_save_timer_ != nullptr) power_save_timer_->WakeUp();
+            ++pwr_pending_clicks_;
+            pwr_last_short_ms_ = now_ms;
+            if (pwr_pending_clicks_ >= 2) {
+                pwr_pending_clicks_ = 0;
+                holofest::HoloFestManager::GetInstance().CycleHudMode();
+                return;
+            }
+        }
+        if (pwr_pending_clicks_ == 1 && (now_ms - pwr_last_short_ms_) >= 380) {
+            pwr_pending_clicks_ = 0;
+            holofest::HoloFestManager::GetInstance().AdjustOutputVolume(-10);
+        }
     }
 
     void InitializeDisplay() {
@@ -426,7 +529,8 @@ private:
     }
 
 public:
-    WaveshareEsp32s3TouchAMOLED2inch16() : boot_button_(BOOT_BUTTON_GPIO) {
+    WaveshareEsp32s3TouchAMOLED2inch16()
+        : boot_button_(BOOT_BUTTON_GPIO), user_button_(USER_BUTTON_GPIO) {
         InitializePowerSaveTimer();
         InitializeCodecI2c();
 #if CONFIG_BOARD_TYPE_WAVESHARE_ESP32_S3_TOUCH_AMOLED_1_75

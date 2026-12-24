@@ -9,17 +9,18 @@
 
 namespace holofest {
 
-// Native 360x360 HD 3D Holographic Jewel-Dust Renderer (1:1 LVGL unscaled, zero blockiness!):
-// - Single native 360x360 PSRAM frame buffer (saves 64.8KB PSRAM vs dual-buffer & 4x sharper!)
-// - 32-bit SWAR trail decay skipping pure-black pairs + up to 1350 diamond-crisp additive 3D
-//   particles + 8-slot jewel palette (sapphire, cyan, emerald, champagne gold, ruby, amethyst)
-// - Razor-sharp native 360x360 contours, faceted 5-point golden apex star, ethereal starry aura
-//   halo, geometric 6-arm crystal snowflakes & 56-ray starburst fireworks!
+// Native 384x456 Full-Prism HD 3D Holographic Jewel-Dust Renderer (1:1 LVGL unscaled):
+// - Stretches across 95% of the 480x480 AMOLED vertical height (y = 12..468) with boosted 576
+//   focal projection, flanked cleanly by 48px left/right vertical Chinese scroll HUD margins
+// - Single native 384x456 PSRAM frame buffer (350.2KB) + up to 1600 diamond-crisp additive 3D
+//   particles + 8-slot jewel palette + faceted 5-point golden apex star + 3D tumbling crystal snow!
 class HoloRenderer {
 public:
-    static constexpr int kSize = 360;  // Native 1:1 LVGL unscaled canvas!
-    static constexpr int kCloudSize = kSize;
-    static constexpr int kPixelCount = kSize * kSize;
+    static constexpr int kWidth = 384;   // Native 1:1 horizontal span (x = 48..432 on 480x480)
+    static constexpr int kHeight = 456;  // Full-prism vertical span (y = 12..468 on 480x480)
+    static constexpr int kSize = kWidth;
+    static constexpr int kCloudSize = kWidth;
+    static constexpr int kPixelCount = kWidth * kHeight;
     static constexpr int kMaxCloud = 1600;
     static constexpr int kMaxEdges = 220;
     static constexpr int kMaxAmbient = 36;

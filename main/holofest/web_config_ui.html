@@ -137,14 +137,22 @@ textarea{width:100%;min-height:84px;resize:vertical;font-family:ui-monospace,Con
     </div>
 
     <div class="card">
-      <h2>光学调试与显示控制 <span>硬件零损耗镜像</span></h2>
+      <h2>光学调试、音量与显示控制 <span>硬件零损耗镜像</span></h2>
+      <div class="row">
+        <div><label>🔊 小智扬声器音量 (<span id="volVal">70</span>%)</label><div class="hint">同步小智语音音量（机身 KEY 单击加音量 / PWR 单击减音量）</div></div>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button style="padding:5px 10px" onclick="stepVol(-10)">－</button>
+          <input type="range" id="volume" min="0" max="100" value="70" style="width:110px" oninput="volVal.textContent=this.value" onchange="saveVolume(+this.value)">
+          <button style="padding:5px 10px" onclick="stepVol(10)">＋</button>
+        </div>
+      </div>
       <div class="row"><div><label>屏幕方向 (硬件旋转)</label><div class="hint">默认 0°（上按钮下Type-C），可按桌搭走线四向切换</div></div><select id="scrRot" onchange="saveDisplay()" style="width:162px"><option value="0">0° 上按钮 · 下Type-C</option><option value="180">180° 上Type-C · 下按钮</option><option value="90">90° 上卡槽 · 下喇叭</option><option value="270">270° 上喇叭 · 下卡槽</option></select></div>
-      <div class="row"><div><label>X 轴镜像 (Mirror X)</label><div class="hint">棱镜水平翻转校正</div></div><input type="checkbox" id="mirrorX" onchange="saveDisplay()"></div>
+      <div class="row"><div><label>X 轴镜像 (Mirror X)</label><div class="hint">棱镜水平翻转校正（机身 KEY 双击或 PWR 长按一键开关）</div></div><input type="checkbox" id="mirrorX" onchange="saveDisplay()"></div>
       <div class="row"><div><label>Y 轴镜像 (Mirror Y)</label><div class="hint">棱镜垂直翻转校正</div></div><input type="checkbox" id="mirrorY" onchange="saveDisplay()"></div>
       <div class="row"><div><label>AMOLED 亮度 (<span id="briVal">50</span>%)</label><div class="hint">棱镜防重影推荐 45%-55%，可自由调节</div></div><input type="range" id="brightness" min="10" max="100" value="50" oninput="briVal.textContent=this.value" onchange="saveDisplay()"></div>
-      <div class="row"><div><label>边缘时间与节日文字</label><div class="hint">常开：永久显示；3秒淡出：交互/切主题亮3秒后隐入纯黑；全部关闭：纯黑无字</div></div><select id="hudMode" onchange="saveDisplay()" style="width:136px"><option value="always">常驻显示</option><option value="auto_hide">3 秒淡出</option><option value="off">全部关闭</option></select></div>
+      <div class="row"><div><label>左右竖排时间与文字</label><div class="hint">中式古风左右竖排；机身 KEY 长按或 PWR 双击一键循环切换</div></div><select id="hudMode" onchange="saveDisplay()" style="width:136px"><option value="always">常驻显示</option><option value="auto_hide">3 秒淡出</option><option value="off">全部关闭</option></select></div>
       <div class="row"><div><label>AMOLED 防烧屏微移</label><div class="hint">每隔数分钟 2-4px 呼吸位移</div></div><input type="checkbox" id="burnIn" checked onchange="saveDisplay()"></div>
-      <div class="row"><div><label>当前画面模式</label><div class="hint">在 3D 全息舞台与小智原界面间切换</div></div><button id="btnStageToggle" onclick="toggleStage()">切回小智原界面</button></div>
+      <div class="row"><div><label>当前画面模式</label><div class="hint">在 3D 全息舞台与小智原界面间切换（BOOT 长按）</div></div><button id="btnStageToggle" onclick="toggleStage()">切回小智原界面</button></div>
     </div>
 
     <div class="card">
@@ -403,6 +411,10 @@ async function refresh(){
     document.getElementById('mirrorY').checked=!!d.mirror_y;
     document.getElementById('brightness').value=d.brightness;
     document.getElementById('briVal').textContent=d.brightness;
+    if(d.volume!==undefined&&document.activeElement!==document.getElementById('volume')){
+      document.getElementById('volume').value=d.volume;
+      document.getElementById('volVal').textContent=d.volume;
+    }
     if(document.activeElement!==document.getElementById('hudMode'))document.getElementById('hudMode').value=d.hud_mode||'always';
     document.getElementById('burnIn').checked=!!d.burn_in_protect;
     document.getElementById('btnStageToggle').textContent=d.stage_active?'切回小智原界面':'进入全息舞台';
@@ -454,6 +466,8 @@ async function saveWeatherCity(){
 async function refreshWeatherNow(){await api('/api/weather/config',{refresh:true});toast('已触发实时天气刷新');setTimeout(refresh,1500);}
 async function previewWx(c){await api('/api/weather/preview',{condition:c});toast(c==='live'?'已恢复实时天气':'已预览天气特效');refresh();}
 async function saveDisplay(){await api('/api/display',{screen_rotation:+scrRot.value||0,mirror_x:mirrorX.checked,mirror_y:mirrorY.checked,brightness:+brightness.value,burn_in_protect:burnIn.checked,stage_active:!!state.stage_active,hud_mode:hudMode.value});toast('光学与方向参数已保存');}
+async function saveVolume(v){const r=await api('/api/volume',{volume:Math.max(0,Math.min(100,v))});document.getElementById('volume').value=r.volume;document.getElementById('volVal').textContent=r.volume;toast(r.volume===0?'已静音':'小智音量：'+r.volume+'%');}
+async function stepVol(d){const r=await api('/api/volume',{delta:d});document.getElementById('volume').value=r.volume;document.getElementById('volVal').textContent=r.volume;toast(r.volume===0?'已静音':'小智音量：'+r.volume+'%');}
 async function toggleStage(){state.stage_active=!state.stage_active;await saveDisplay();refresh();}
 async function saveSensors(){await api('/api/sensors',{tap_enabled:tapOn.checked,tap_sensitivity:+tapSens.value,blow_enabled:blowOn.checked,blow_sensitivity:+blowSens.value});toast('交互参数已保存');}
 async function saveCustomDay(){await api('/api/custom_day',{enabled:cdayOn.checked,month:+cdayMon.value||1,day:+cdayDay.value||1,name:cdayName.value.trim()||'纪念日'});toast('纪念日已写入 NVS');refresh();}

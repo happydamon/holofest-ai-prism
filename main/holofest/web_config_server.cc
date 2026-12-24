@@ -132,6 +132,7 @@ void WebConfigServer::Start(const std::string& ip_addr) {
         {"/api/theme", HTTP_POST, HandlePostTheme, nullptr},
         {"/api/effect", HTTP_POST, HandlePostEffect, nullptr},
         {"/api/display", HTTP_POST, HandlePostDisplay, nullptr},
+        {"/api/volume", HTTP_POST, HandlePostVolume, nullptr},
         {"/api/sensors", HTTP_POST, HandlePostSensors, nullptr},
         {"/api/custom_day", HTTP_POST, HandlePostCustomDay, nullptr},
         {"/api/studio/preview", HTTP_POST, HandlePostStudioPreview, nullptr},
@@ -318,6 +319,7 @@ esp_err_t WebConfigServer::HandlePostDisplay(httpd_req_t* req) {
     const cJSON* st = cJSON_GetObjectItemCaseSensitive(root, "stage_active");
     const cJSON* hm = cJSON_GetObjectItemCaseSensitive(root, "hud_mode");
     const cJSON* hh = cJSON_GetObjectItemCaseSensitive(root, "hud_auto_hide");
+    const cJSON* vol = cJSON_GetObjectItemCaseSensitive(root, "volume");
 
     const int screen_rot = cJSON_IsNumber(sr) ? sr->valueint : cur.screen_rotation;
     const bool mirror_x = cJSON_IsBool(mx) ? cJSON_IsTrue(mx) : cur.mirror_x;
@@ -332,11 +334,41 @@ esp_err_t WebConfigServer::HandlePostDisplay(httpd_req_t* req) {
     } else if (cJSON_IsBool(hh)) {
         hud_mode = cJSON_IsTrue(hh) ? "auto_hide" : "always";
     }
+    const bool has_vol = cJSON_IsNumber(vol);
+    const int vol_val = has_vol ? vol->valueint : -1;
     cJSON_Delete(root);
 
     HoloFestManager::GetInstance().ApplyDisplaySettings(mirror_x, mirror_y, brightness, burn_in,
                                                         stage_active, hud_mode, screen_rot);
+    if (has_vol) {
+        HoloFestManager::GetInstance().SetOutputVolume(vol_val, true);
+    }
     return SendJsonOk(req, "{\"ok\":true}");
+}
+
+esp_err_t WebConfigServer::HandlePostVolume(httpd_req_t* req) {
+    PsramBufPtr body(ReadBodyPsram(req, kMaxSmallPostBytes));
+    if (!body) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid body");
+        return ESP_FAIL;
+    }
+    cJSON* root = cJSON_Parse(body.get());
+    if (root == nullptr) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON");
+        return ESP_FAIL;
+    }
+    const cJSON* jv = cJSON_GetObjectItemCaseSensitive(root, "volume");
+    const cJSON* jd = cJSON_GetObjectItemCaseSensitive(root, "delta");
+    int final_vol = HoloFestManager::GetInstance().GetOutputVolume();
+    if (cJSON_IsNumber(jv)) {
+        final_vol = HoloFestManager::GetInstance().SetOutputVolume(jv->valueint, true);
+    } else if (cJSON_IsNumber(jd)) {
+        final_vol = HoloFestManager::GetInstance().AdjustOutputVolume(jd->valueint);
+    }
+    cJSON_Delete(root);
+    char resp[48];
+    std::snprintf(resp, sizeof(resp), "{\"ok\":true,\"volume\":%d}", final_vol);
+    return SendJsonOk(req, resp);
 }
 
 esp_err_t WebConfigServer::HandlePostSensors(httpd_req_t* req) {
