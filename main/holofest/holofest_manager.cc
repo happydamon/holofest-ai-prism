@@ -20,7 +20,7 @@ constexpr const char* kTag = "HoloFestMgr";
 
 void HoloFestManager::InitializeHardware(i2c_master_bus_handle_t i2c_bus, Display* display,
                                          Backlight* backlight,
-                                         HoloFestDisplay::MirrorApplyFn mirror_apply_fn) {
+                                         HoloFestDisplay::TransformApplyFn transform_apply_fn) {
     i2c_bus_ = i2c_bus;
     display_ = display;
 
@@ -31,8 +31,8 @@ void HoloFestManager::InitializeHardware(i2c_master_bus_handle_t i2c_bus, Displa
     slots_.LoadMetadata();
     const auto cfg = config_.Get();
 
-    optical_display_.Bind(display, backlight, std::move(mirror_apply_fn));
-    optical_display_.SetPrismMirror(cfg.mirror_x, cfg.mirror_y);
+    optical_display_.Bind(display, backlight, std::move(transform_apply_fn));
+    optical_display_.SetDisplayTransform(cfg.screen_rotation, cfg.mirror_x, cfg.mirror_y);
     optical_display_.SetBrightness(cfg.brightness);
     optical_display_.SetBurnInProtection(cfg.burn_in_protect);
 
@@ -736,11 +736,11 @@ void HoloFestManager::OnChatMessage(const char* /*role*/, const char* content) {
 
 void HoloFestManager::ApplyDisplaySettings(bool mirror_x, bool mirror_y, uint8_t brightness,
                                            bool burn_in_protect, bool stage_active,
-                                           const std::string& hud_mode) {
+                                           const std::string& hud_mode, int screen_rotation) {
     const auto cfg = config_.UpdateDisplay(mirror_x, mirror_y, brightness, burn_in_protect,
-                                           stage_active, hud_mode);
+                                           stage_active, hud_mode, screen_rotation);
     Application::GetInstance().Schedule([this, cfg]() {
-        optical_display_.SetPrismMirror(cfg.mirror_x, cfg.mirror_y);
+        optical_display_.SetDisplayTransform(cfg.screen_rotation, cfg.mirror_x, cfg.mirror_y);
         optical_display_.SetBrightness(cfg.brightness);
         optical_display_.SetBurnInProtection(cfg.burn_in_protect);
         stage_.SetHudMode(cfg.hud_mode);
@@ -885,6 +885,7 @@ cJSON* HoloFestManager::BuildWebStatusJson() const {
     cJSON_AddStringToObject(root, "next_festival", next.name_zh);
     cJSON_AddNumberToObject(root, "next_days", next.days_remaining);
 
+    cJSON_AddNumberToObject(root, "screen_rotation", cfg.screen_rotation);
     cJSON_AddBoolToObject(root, "mirror_x", cfg.mirror_x);
     cJSON_AddBoolToObject(root, "mirror_y", cfg.mirror_y);
     cJSON_AddNumberToObject(root, "brightness", cfg.brightness);

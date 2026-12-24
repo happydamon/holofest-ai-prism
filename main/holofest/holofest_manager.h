@@ -40,7 +40,7 @@ public:
     HoloFestManager& operator=(const HoloFestManager&) = delete;
 
     void InitializeHardware(i2c_master_bus_handle_t i2c_bus, Display* display, Backlight* backlight,
-                            HoloFestDisplay::MirrorApplyFn mirror_apply_fn);
+                            HoloFestDisplay::TransformApplyFn transform_apply_fn);
     void InitializeStageUi(lv_obj_t* parent, const lv_font_t* initial_font);
     void StartServices();
 
@@ -82,7 +82,8 @@ public:
 
     void ApplyDisplaySettings(bool mirror_x, bool mirror_y, uint8_t brightness,
                               bool burn_in_protect, bool stage_active,
-                              const std::string& hud_mode = "always");
+                              const std::string& hud_mode = "always",
+                              int screen_rotation = -1);
     void ApplySensorSettings(bool tap_enabled, int tap_sensitivity, bool blow_enabled,
                              int blow_sensitivity);
     void ApplyCustomDaySettings(bool enabled, int month, int day, const std::string& name);

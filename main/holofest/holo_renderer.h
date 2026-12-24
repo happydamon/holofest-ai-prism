@@ -9,20 +9,19 @@
 
 namespace holofest {
 
-// Dual-Resolution Hybrid 3D Holographic Renderer (zero LVGL software scaling overhead!):
-// - Pass 1 (180x180 PSRAM cloud_fb_): 32-bit SWAR trail decay + up to 900 lush additive-glow 3D
-//   particles + glowing silhouettes + holographic base rings -> integer 2x upscale to 360x360 out_fb_
-//   giving every particle rich 4x4-8x8 blooming light on 314 PPI AMOLED at ~17-20 fps!
-// - Pass 2 (360x360 PSRAM out_fb_): razor-sharp high-res geometric 6-arm crystal snowflakes (22-34px),
-//   huge 56-ray dual-ring starburst fireworks (~120px diameter), crisp 8-ray apex star & lightning!
+// Native 360x360 HD 3D Holographic Jewel-Dust Renderer (1:1 LVGL unscaled, zero blockiness!):
+// - Single native 360x360 PSRAM frame buffer (saves 64.8KB PSRAM vs dual-buffer & 4x sharper!)
+// - 32-bit SWAR trail decay skipping pure-black pairs + up to 1350 diamond-crisp additive 3D
+//   particles + 8-slot jewel palette (sapphire, cyan, emerald, champagne gold, ruby, amethyst)
+// - Razor-sharp native 360x360 contours, faceted 5-point golden apex star, ethereal starry aura
+//   halo, geometric 6-arm crystal snowflakes & 56-ray starburst fireworks!
 class HoloRenderer {
 public:
-    static constexpr int kCloudSize = 180;
-    static constexpr int kCloudPixels = kCloudSize * kCloudSize;
-    static constexpr int kSize = 360;  // Exactly 2 * kCloudSize (1:1 LVGL unscaled!)
+    static constexpr int kSize = 360;  // Native 1:1 LVGL unscaled canvas!
+    static constexpr int kCloudSize = kSize;
     static constexpr int kPixelCount = kSize * kSize;
-    static constexpr int kMaxCloud = 900;
-    static constexpr int kMaxEdges = 180;
+    static constexpr int kMaxCloud = 1600;
+    static constexpr int kMaxEdges = 220;
     static constexpr int kMaxAmbient = 36;
     static constexpr int kMaxRipples = 12;
     static constexpr int kMaxBursts = 3;
@@ -37,8 +36,7 @@ public:
     uint16_t* FrameBuffer() { return fb_; }
     const uint16_t* FrameBuffer() const { return fb_; }
     bool IsReady() const {
-        return fb_ != nullptr && cloud_fb_ != nullptr && cloud_ != nullptr &&
-               edges_ != nullptr && bursts_ != nullptr;
+        return fb_ != nullptr && cloud_ != nullptr && edges_ != nullptr && bursts_ != nullptr;
     }
 
     void Configure(const SceneRecipe& recipe);
@@ -106,6 +104,8 @@ private:
         float x, y, z;
         float vx, vy;
         float phase;
+        float scale;
+        float spin_speed;
         float life;
         float max_life;
         SpriteKind kind;
@@ -159,22 +159,22 @@ private:
     float FastCos(float rad) const;
 
     void DecayFrameBuffer(bool strong_trail);
-    void UpscaleCloud2xToOutput();
-    // Pass 1 (180x180 cloud_fb_) — lush glowing point-cloud & 3D silhouettes
+    // Unified Native 360x360 Additive Blending & Vivid Jewel-Dust Primitives
     void AddPixel(int x, int y, int r, int g, int b);
+    void AddDot2x2(int x, int y, int r, int g, int b);
     void AddGlow3(int x, int y, int r, int g, int b);
     void AddGlow5(int x, int y, int r, int g, int b);
+    void DrawDiamondGlint(int x, int y, int r, int g, int b, int arm);
     void DrawGlowLine(float x0, float y0, float x1, float y1, int r, int g, int b, bool thick);
     void DrawSprite(int cx, int cy, const uint8_t* mask, int w, int h, int r, int g, int b,
                     float gain);
-    // Pass 2 (360x360 fb_) — razor-sharp geometric snowflakes, huge fireworks & hero starbursts
     void AddHiPixel(int x, int y, int r, int g, int b);
     void AddHiGlow3(int x, int y, int r, int g, int b);
     void DrawHiLine(float x0, float y0, float x1, float y1, int r, int g, int b, bool thick);
-    void DrawHiCrystalSnowflake(float cx, float cy, float radius, float rot, int r, int g, int b,
-                                float gain);
+    void DrawHiCrystalSnowflake(float cx, float cy, float radius, float rot, float tilt_x,
+                                float tilt_y, int r, int g, int b, float gain);
     void DrawHiStarburst(float cx, float cy, float radius, int r, int g, int b, float gain);
-    void DrawHiApexStar(float cx, float cy, float t_sec, float gain);
+    void DrawFivePointGoldStar(float cx, float cy, float radius, float t_sec, float gain);
     void DrawHiSprite2x(int cx, int cy, const uint8_t* mask, int w, int h, int r, int g, int b,
                         float gain);
     void ResolveColor(uint8_t slot, uint8_t& r, uint8_t& g, uint8_t& b) const;
@@ -226,8 +226,7 @@ private:
     void UpdateAndRenderLightning(float dt_sec, float gain);
     void UpdateAndRenderGhostPop(float dt_sec, int cx, int cy, float gain);
 
-    uint16_t* fb_ = nullptr;        // 360x360 final 1:1 LVGL output buffer (PSRAM)
-    uint16_t* cloud_fb_ = nullptr;  // 180x180 lush motion-trailed 3D cloud buffer (PSRAM)
+    uint16_t* fb_ = nullptr;        // Native 360x360 1:1 LVGL output buffer (PSRAM, 259.2KB)
     CloudPoint* cloud_ = nullptr;
     Edge3D* edges_ = nullptr;
     FireworkBurst* bursts_ = nullptr;

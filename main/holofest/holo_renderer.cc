@@ -181,14 +181,11 @@ bool HoloRenderer::Initialize() {
     }
 
     const size_t fb_bytes = static_cast<size_t>(kPixelCount) * sizeof(uint16_t);
-    const size_t cloud_fb_bytes = static_cast<size_t>(kCloudPixels) * sizeof(uint16_t);
     const size_t cloud_bytes = static_cast<size_t>(kMaxCloud) * sizeof(CloudPoint);
     const size_t edge_bytes = static_cast<size_t>(kMaxEdges) * sizeof(Edge3D);
     const size_t burst_bytes = static_cast<size_t>(kMaxBursts) * sizeof(FireworkBurst);
 
     fb_ = static_cast<uint16_t*>(heap_caps_malloc(fb_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    cloud_fb_ = static_cast<uint16_t*>(
-        heap_caps_malloc(cloud_fb_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     cloud_ = static_cast<CloudPoint*>(
         heap_caps_malloc(cloud_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     edges_ = static_cast<Edge3D*>(
@@ -203,7 +200,6 @@ bool HoloRenderer::Initialize() {
     }
 
     std::memset(fb_, 0, fb_bytes);
-    std::memset(cloud_fb_, 0, cloud_fb_bytes);
     std::memset(cloud_, 0, cloud_bytes);
     std::memset(edges_, 0, edge_bytes);
     std::memset(bursts_, 0, burst_bytes);
@@ -211,15 +207,13 @@ bool HoloRenderer::Initialize() {
     std::memset(ripples_, 0, sizeof(ripples_));
 
     ESP_LOGI(kTag,
-             "Hybrid 3D Engine ready in PSRAM: cloud_fb=%uB (%dx%d) -> out_fb=%uB (%dx%d), cloud=%d",
-             static_cast<unsigned>(cloud_fb_bytes), kCloudSize, kCloudSize,
-             static_cast<unsigned>(fb_bytes), kSize, kSize, kMaxCloud);
+             "Native HD 3D Engine ready in PSRAM: fb=%uB (%dx%d), cloud=%d, edges=%d",
+             static_cast<unsigned>(fb_bytes), kSize, kSize, kMaxCloud, kMaxEdges);
     return true;
 }
 
 void HoloRenderer::Shutdown() {
     if (fb_) { heap_caps_free(fb_); fb_ = nullptr; }
-    if (cloud_fb_) { heap_caps_free(cloud_fb_); cloud_fb_ = nullptr; }
     if (cloud_) { heap_caps_free(cloud_); cloud_ = nullptr; }
     if (edges_) { heap_caps_free(edges_); edges_ = nullptr; }
     if (bursts_) { heap_caps_free(bursts_); bursts_ = nullptr; }
@@ -249,159 +243,19 @@ float HoloRenderer::FastCos(float rad) const {
 }
 
 void HoloRenderer::ClearBuffer() {
-    if (cloud_fb_ != nullptr) {
-        std::memset(cloud_fb_, 0, static_cast<size_t>(kCloudPixels) * sizeof(uint16_t));
-    }
     if (fb_ != nullptr) {
         std::memset(fb_, 0, static_cast<size_t>(kPixelCount) * sizeof(uint16_t));
     }
 }
 
-void HoloRenderer::DecayFrameBuffer(bool strong_trail) {
-    uint32_t* p32 = reinterpret_cast<uint32_t*>(cloud_fb_);
-    constexpr int kCount32 = kCloudPixels / 2;
-
-    if (!recipe_.trails_enabled) {
-        for (int i = 0; i < kCount32; ++i) {
-            const uint32_t v = p32[i];
-            if (v == 0u) continue;
-            p32[i] = (v >> 2) & 0x39E739E7u;
-        }
-        return;
-    }
-
-    if (strong_trail) {
-        // 68.75% retention (11/16): lush shimmering starburst & scatter trails
-        for (int i = 0; i < kCount32; ++i) {
-            const uint32_t v = p32[i];
-            if (v == 0u) continue;
-            p32[i] = ((v >> 1) & 0x7BEF7BEFu) + ((v >> 3) & 0x18E318E3u) + ((v >> 4) & 0x08410841u);
-        }
-    } else {
-        // 62.5% retention (10/16): rich glowing holographic persistence
-        for (int i = 0; i < kCount32; ++i) {
-            const uint32_t v = p32[i];
-            if (v == 0u) continue;
-            p32[i] = ((v >> 1) & 0x7BEF7BEFu) + ((v >> 3) & 0x18E318E3u);
-        }
-    }
-}
-
-void HoloRenderer::UpscaleCloud2xToOutput() {
-    for (int y = 0; y < kCloudSize; ++y) {
-        const uint16_t* src = cloud_fb_ + y * kCloudSize;
-        uint32_t* dst0 = reinterpret_cast<uint32_t*>(fb_ + (y * 2) * kSize);
-        uint32_t* dst1 = reinterpret_cast<uint32_t*>(fb_ + (y * 2 + 1) * kSize);
-        for (int x = 0; x < kCloudSize; ++x) {
-            const uint32_t p = src[x];
-            const uint32_t pair = p | (p << 16);
-            dst0[x] = pair;
-            dst1[x] = pair;
-        }
-    }
+void HoloRenderer::DecayFrameBuffer(bool /*strong_trail*/) {
+    // Pure crisp frame clear (write-only burst zero, ~1.2ms vs ~4ms PSRAM read-modify-write):
+    // Eliminates ALL ghosting/smearing trails on tumbling snowflakes, petals, leaves & lanterns
+    // while fireworks, rain streaks & intro spiral draw explicit silky tapered trails!
+    std::memset(fb_, 0, static_cast<size_t>(kPixelCount) * sizeof(uint16_t));
 }
 
 void HoloRenderer::AddPixel(int x, int y, int r, int g, int b) {
-    if (static_cast<unsigned>(x) >= static_cast<unsigned>(kCloudSize) ||
-        static_cast<unsigned>(y) >= static_cast<unsigned>(kCloudSize)) {
-        return;
-    }
-    if ((r | g | b) <= 0) return;
-
-    const int dr = r >> 3;
-    const int dg = g >> 2;
-    const int db = b >> 3;
-    if ((dr | dg | db) == 0) return;
-
-    uint16_t& dst = cloud_fb_[y * kCloudSize + x];
-    const uint16_t cur = dst;
-    int nr = static_cast<int>(cur >> 11) + dr;
-    int ng = static_cast<int>((cur >> 5) & 0x3Fu) + dg;
-    int nb = static_cast<int>(cur & 0x1Fu) + db;
-
-    int ov = 0;
-    if (nr > 31) { ov += (nr - 31); nr = 31; }
-    if (ng > 63) { ov += (ng - 63) >> 1; ng = 63; }
-    if (nb > 31) { ov += (nb - 31); nb = 31; }
-    if (ov > 0) {
-        const int bleed = (ov + 1) >> 1;
-        nr = std::min(31, nr + bleed);
-        ng = std::min(63, ng + (bleed << 1));
-        nb = std::min(31, nb + bleed);
-    }
-    dst = static_cast<uint16_t>((nr << 11) | (ng << 5) | nb);
-}
-
-void HoloRenderer::AddGlow3(int x, int y, int r, int g, int b) {
-    AddPixel(x, y, r, g, b);
-    const int r1 = (r * 116) >> 8;
-    const int g1 = (g * 116) >> 8;
-    const int b1 = (b * 116) >> 8;
-    AddPixel(x - 1, y, r1, g1, b1);
-    AddPixel(x + 1, y, r1, g1, b1);
-    AddPixel(x, y - 1, r1, g1, b1);
-    AddPixel(x, y + 1, r1, g1, b1);
-}
-
-void HoloRenderer::AddGlow5(int x, int y, int r, int g, int b) {
-    if (x < -2 || x >= kCloudSize + 2 || y < -2 || y >= kCloudSize + 2) return;
-    int idx = 0;
-    for (int dy = -2; dy <= 2; ++dy) {
-        const int py = y + dy;
-        for (int dx = -2; dx <= 2; ++dx, ++idx) {
-            const int w = kGlowKernel5[idx];
-            AddPixel(x + dx, py, (r * w) >> 8, (g * w) >> 8, (b * w) >> 8);
-        }
-    }
-}
-
-void HoloRenderer::DrawGlowLine(float x0, float y0, float x1, float y1, int r, int g, int b,
-                                bool thick) {
-    const float dx = x1 - x0;
-    const float dy = y1 - y0;
-    const float dist = std::max(std::fabs(dx), std::fabs(dy));
-    const int steps = std::min(120, std::max(1, static_cast<int>(dist)));
-    const float sx = dx / static_cast<float>(steps);
-    const float sy = dy / static_cast<float>(steps);
-    float x = x0;
-    float y = y0;
-    for (int i = 0; i <= steps; ++i) {
-        const int ix = static_cast<int>(x + 0.5f);
-        const int iy = static_cast<int>(y + 0.5f);
-        if (thick) {
-            AddGlow3(ix, iy, r, g, b);
-        } else {
-            AddPixel(ix, iy, r, g, b);
-        }
-        x += sx;
-        y += sy;
-    }
-}
-
-void HoloRenderer::DrawSprite(int cx, int cy, const uint8_t* mask, int w, int h, int r, int g,
-                              int b, float gain) {
-    const int hw = w >> 1;
-    const int hh = h >> 1;
-    if (cx + hw < 0 || cx - hw >= kCloudSize || cy + hh < 0 || cy - hh >= kCloudSize) return;
-    const int g_fix = std::clamp(static_cast<int>(gain * 256.0f), 0, 512);
-    if (g_fix == 0) return;
-
-    for (int j = 0; j < h; ++j) {
-        const int py = cy - hh + j;
-        if (static_cast<unsigned>(py) >= static_cast<unsigned>(kCloudSize)) continue;
-        const uint8_t* row = mask + j * w;
-        for (int i = 0; i < w; ++i) {
-            const uint8_t m = row[i];
-            if (m < 22) continue;
-            const int sc = (static_cast<int>(m) * g_fix) >> 8;
-            AddPixel(cx - hw + i, py, (r * sc) >> 8, (g * sc) >> 8, (b * sc) >> 8);
-        }
-    }
-}
-
-// -------------------- Pass 2: Crisp High-Res 360x360 Overlay Primitives --------------------
-
-void HoloRenderer::AddHiPixel(int x, int y, int r, int g, int b) {
     if (static_cast<unsigned>(x) >= static_cast<unsigned>(kSize) ||
         static_cast<unsigned>(y) >= static_cast<unsigned>(kSize)) {
         return;
@@ -432,164 +286,301 @@ void HoloRenderer::AddHiPixel(int x, int y, int r, int g, int b) {
     dst = static_cast<uint16_t>((nr << 11) | (ng << 5) | nb);
 }
 
-void HoloRenderer::AddHiGlow3(int x, int y, int r, int g, int b) {
-    AddHiPixel(x, y, r, g, b);
-    const int r1 = (r * 124) >> 8;
-    const int g1 = (g * 124) >> 8;
-    const int b1 = (b * 124) >> 8;
-    AddHiPixel(x - 1, y, r1, g1, b1);
-    AddHiPixel(x + 1, y, r1, g1, b1);
-    AddHiPixel(x, y - 1, r1, g1, b1);
-    AddHiPixel(x, y + 1, r1, g1, b1);
+void HoloRenderer::AddDot2x2(int x, int y, int r, int g, int b) {
+    // 2x2 luminous micro-jewel (4x more light area than invisible 1px specks on 314 PPI AMOLED!)
+    AddPixel(x, y, r, g, b);
+    const int r1 = (r * 225) >> 8;
+    const int g1 = (g * 225) >> 8;
+    const int b1 = (b * 225) >> 8;
+    AddPixel(x + 1, y, r1, g1, b1);
+    AddPixel(x, y + 1, r1, g1, b1);
+    const int r2 = (r * 165) >> 8;
+    const int g2 = (g * 165) >> 8;
+    const int b2 = (b * 165) >> 8;
+    AddPixel(x + 1, y + 1, r2, g2, b2);
 }
 
-void HoloRenderer::DrawHiLine(float x0, float y0, float x1, float y1, int r, int g, int b,
-                              bool thick) {
+void HoloRenderer::AddGlow3(int x, int y, int r, int g, int b) {
+    // Rich 3x3 glowing fairy-light orb with warm white-tinted core + bright halo ring
+    const int cr = std::min(255, r + ((255 - r) >> 3));
+    const int cg = std::min(255, g + ((255 - g) >> 3));
+    const int cb = std::min(255, b + ((255 - b) >> 3));
+    AddPixel(x, y, cr, cg, cb);
+    const int r1 = (r * 196) >> 8;
+    const int g1 = (g * 196) >> 8;
+    const int b1 = (b * 196) >> 8;
+    AddPixel(x - 1, y, r1, g1, b1);
+    AddPixel(x + 1, y, r1, g1, b1);
+    AddPixel(x, y - 1, r1, g1, b1);
+    AddPixel(x, y + 1, r1, g1, b1);
+    const int r2 = (r * 112) >> 8;
+    const int g2 = (g * 112) >> 8;
+    const int b2 = (b * 112) >> 8;
+    AddPixel(x - 1, y - 1, r2, g2, b2);
+    AddPixel(x + 1, y - 1, r2, g2, b2);
+    AddPixel(x - 1, y + 1, r2, g2, b2);
+    AddPixel(x + 1, y + 1, r2, g2, b2);
+}
+
+void HoloRenderer::AddGlow5(int x, int y, int r, int g, int b) {
+    if (x < -2 || x >= kSize + 2 || y < -2 || y >= kSize + 2) return;
+    int idx = 0;
+    for (int dy = -2; dy <= 2; ++dy) {
+        const int py = y + dy;
+        for (int dx = -2; dx <= 2; ++dx, ++idx) {
+            const int w = kGlowKernel5[idx];
+            AddPixel(x + dx, py, (r * w) >> 8, (g * w) >> 8, (b * w) >> 8);
+        }
+    }
+}
+
+void HoloRenderer::DrawDiamondGlint(int x, int y, int r, int g, int b, int arm) {
+    // Blazing 3x3 jewel heart + bright 4-point diamond diffraction rays (pops vividly through glass!)
+    const int cr = std::min(255, r + 115);
+    const int cg = std::min(255, g + 115);
+    const int cb = std::min(255, b + 115);
+    AddPixel(x, y, cr, cg, cb);
+    const int r1 = (r * 215) >> 8, g1 = (g * 215) >> 8, b1 = (b * 215) >> 8;
+    AddPixel(x - 1, y, r1, g1, b1);
+    AddPixel(x + 1, y, r1, g1, b1);
+    AddPixel(x, y - 1, r1, g1, b1);
+    AddPixel(x, y + 1, r1, g1, b1);
+    const int rd = (r * 130) >> 8, gd = (g * 130) >> 8, bd = (b * 130) >> 8;
+    AddPixel(x - 1, y - 1, rd, gd, bd);
+    AddPixel(x + 1, y - 1, rd, gd, bd);
+    AddPixel(x - 1, y + 1, rd, gd, bd);
+    AddPixel(x + 1, y + 1, rd, gd, bd);
+    if (arm >= 2) {
+        const int r2 = (r * 135) >> 8, g2 = (g * 135) >> 8, b2 = (b * 135) >> 8;
+        AddPixel(x - 2, y, r2, g2, b2);
+        AddPixel(x + 2, y, r2, g2, b2);
+        AddPixel(x, y - 2, r2, g2, b2);
+        AddPixel(x, y + 2, r2, g2, b2);
+    }
+    if (arm >= 3) {
+        const int r3 = (r * 85) >> 8, g3 = (g * 85) >> 8, b3 = (b * 85) >> 8;
+        AddPixel(x - 3, y, r3, g3, b3);
+        AddPixel(x + 3, y, r3, g3, b3);
+        AddPixel(x, y - 3, r3, g3, b3);
+        AddPixel(x, y + 3, r3, g3, b3);
+    }
+    if (arm >= 4) {
+        const int r4 = (r * 48) >> 8, g4 = (g * 48) >> 8, b4 = (b * 48) >> 8;
+        AddPixel(x - 4, y, r4, g4, b4);
+        AddPixel(x + 4, y, r4, g4, b4);
+        AddPixel(x, y - 4, r4, g4, b4);
+        AddPixel(x, y + 4, r4, g4, b4);
+    }
+}
+
+void HoloRenderer::DrawGlowLine(float x0, float y0, float x1, float y1, int r, int g, int b,
+                                bool thick) {
     const float dx = x1 - x0;
     const float dy = y1 - y0;
     const float dist = std::max(std::fabs(dx), std::fabs(dy));
-    const int steps = std::min(200, std::max(1, static_cast<int>(dist)));
+    const int steps = std::min(220, std::max(1, static_cast<int>(dist)));
     const float sx = dx / static_cast<float>(steps);
     const float sy = dy / static_cast<float>(steps);
     float x = x0;
     float y = y0;
-    const int hr = (r * 110) >> 8;
-    const int hg = (g * 110) >> 8;
-    const int hb = (b * 110) >> 8;
+    const int hr = (r * 92) >> 8;
+    const int hg = (g * 92) >> 8;
+    const int hb = (b * 92) >> 8;
+    const int cr = std::min(255, r + ((255 - r) >> 2));
+    const int cg = std::min(255, g + ((255 - g) >> 2));
+    const int cb = std::min(255, b + ((255 - b) >> 2));
     for (int i = 0; i <= steps; ++i) {
         const int ix = static_cast<int>(x + 0.5f);
         const int iy = static_cast<int>(y + 0.5f);
         if (thick) {
-            AddHiGlow3(ix, iy, r, g, b);
+            AddPixel(ix, iy, cr, cg, cb);
+            AddPixel(ix - 1, iy, hr, hg, hb);
+            AddPixel(ix + 1, iy, hr, hg, hb);
+            AddPixel(ix, iy - 1, hr, hg, hb);
+            AddPixel(ix, iy + 1, hr, hg, hb);
         } else {
-            AddHiPixel(ix, iy, r, g, b);
-            AddHiPixel(ix + 1, iy, hr, hg, hb);
-            AddHiPixel(ix, iy + 1, hr, hg, hb);
+            AddPixel(ix, iy, r, g, b);
+            AddPixel(ix + 1, iy, hr, hg, hb);
+            AddPixel(ix, iy + 1, hr, hg, hb);
         }
         x += sx;
         y += sy;
     }
 }
 
-void HoloRenderer::DrawHiCrystalSnowflake(float cx, float cy, float radius, float rot, int r, int g,
-                                          int b, float gain) {
+void HoloRenderer::DrawSprite(int cx, int cy, const uint8_t* mask, int w, int h, int r, int g,
+                              int b, float gain) {
+    const int hw = w >> 1;
+    const int hh = h >> 1;
+    if (cx + hw < 0 || cx - hw >= kSize || cy + hh < 0 || cy - hh >= kSize) return;
+    const int g_fix = std::clamp(static_cast<int>(gain * 256.0f), 0, 512);
+    if (g_fix == 0) return;
+
+    for (int j = 0; j < h; ++j) {
+        const int py = cy - hh + j;
+        if (static_cast<unsigned>(py) >= static_cast<unsigned>(kSize)) continue;
+        const uint8_t* row = mask + j * w;
+        for (int i = 0; i < w; ++i) {
+            const uint8_t m = row[i];
+            if (m < 22) continue;
+            const int sc = (static_cast<int>(m) * g_fix) >> 8;
+            AddPixel(cx - hw + i, py, (r * sc) >> 8, (g * sc) >> 8, (b * sc) >> 8);
+        }
+    }
+}
+
+// -------------------- High-Res 360x360 Overlay Primitives (Unified on fb_) --------------------
+
+void HoloRenderer::AddHiPixel(int x, int y, int r, int g, int b) { AddPixel(x, y, r, g, b); }
+
+void HoloRenderer::AddHiGlow3(int x, int y, int r, int g, int b) { AddGlow3(x, y, r, g, b); }
+
+void HoloRenderer::DrawHiLine(float x0, float y0, float x1, float y1, int r, int g, int b,
+                              bool thick) {
+    DrawGlowLine(x0, y0, x1, y1, r, g, b, thick);
+}
+
+void HoloRenderer::DrawHiCrystalSnowflake(float cx, float cy, float radius, float rot, float tilt_x,
+                                          float tilt_y, int r, int g, int b, float gain) {
     if (cx + radius + 3.0f < 0.0f || cx - radius - 3.0f >= static_cast<float>(kSize) ||
         cy + radius + 3.0f < 0.0f || cy - radius - 3.0f >= static_cast<float>(kSize)) {
         return;
     }
-    const int mr = static_cast<int>(r * gain);
-    const int mg = static_cast<int>(g * gain);
-    const int mb = static_cast<int>(b * gain);
-    const int br = (mr * 215) >> 8;
-    const int bg = (mg * 215) >> 8;
-    const int bb = (mb * 215) >> 8;
 
-    // True geometric 6-arm crystal snowflake with crisp anti-aliased arms & 60-deg V-barbs!
-    const int gr = (mr * 115) >> 8;
-    const int gg = (mg * 115) >> 8;
-    const int gb = (mb * 115) >> 8;
+    // Gentle, serene 3D tumbling perspective foreshortening (zero harsh flicker or smearing!)
+    float ctx = FastCos(tilt_x);
+    float cty = FastCos(tilt_y);
+    if (std::fabs(ctx) < 0.30f) ctx = (ctx >= 0.0f) ? 0.30f : -0.30f;
+    if (std::fabs(cty) < 0.32f) cty = (cty >= 0.0f) ? 0.32f : -0.32f;
+    const float sty = FastSin(tilt_y) * 0.22f;
+
+    // Soft natural specular light sheen as flake gently turns
+    const float spec = 0.82f + 0.18f * std::fabs(ctx * cty);
+    const float eff_gain = gain * spec;
+    const int mr = static_cast<int>(r * eff_gain);
+    const int mg = static_cast<int>(g * eff_gain);
+    const int mb = static_cast<int>(b * eff_gain);
+    const int br = (mr * 205) >> 8;
+    const int bg = (mg * 205) >> 8;
+    const int bb = (mb * 205) >> 8;
+
+    auto projX = [&](float lx) { return cx + lx * cty; };
+    auto projY = [&](float lx, float ly) { return cy + ly * ctx + lx * sty; };
+
+    float hex_x[6], hex_y[6];
+    const bool has_barbs = (radius >= 4.8f);
+    const bool has_inner_hex = (radius >= 8.0f);
+
     for (int k = 0; k < 6; ++k) {
         const float a = rot + static_cast<float>(k) * (kPi / 3.0f);
         const float ca = FastCos(a);
         const float sa = FastSin(a);
-        const float ex = cx + ca * radius;
-        const float ey = cy + sa * radius;
-        DrawHiLine(cx, cy, ex, ey, mr, mg, mb, false);
-        // Subtle parallel anti-alias shimmer prevents thin rotating arms from blinking
-        DrawHiLine(cx - sa * 0.6f, cy + ca * 0.6f, ex - sa * 0.6f, ey + ca * 0.6f, gr, gg, gb, false);
+        const float ex = ca * radius;
+        const float ey = sa * radius;
+        DrawHiLine(cx, cy, projX(ex), projY(ex, ey), mr, mg, mb, false);
 
-        // Outer crystal V-barb at 58% radius
-        const float bx = cx + ca * (radius * 0.58f);
-        const float by = cy + sa * (radius * 0.58f);
-        const float b_len = radius * 0.38f;
-        const float a1 = a + 0.96f;
-        const float a2 = a - 0.96f;
-        DrawHiLine(bx, by, bx + FastCos(a1) * b_len, by + FastSin(a1) * b_len, br, bg, bb, false);
-        DrawHiLine(bx, by, bx + FastCos(a2) * b_len, by + FastSin(a2) * b_len, br, bg, bb, false);
+        if (has_barbs) {
+            const float b_pos = radius * 0.60f;
+            const float bx = ca * b_pos;
+            const float by = sa * b_pos;
+            const float b_len = radius * 0.34f;
+            const float a1 = a + 1.02f;
+            const float a2 = a - 1.02f;
+            const float pbx = projX(bx), pby = projY(bx, by);
+            const float b1x = bx + FastCos(a1) * b_len, b1y = by + FastSin(a1) * b_len;
+            const float b2x = bx + FastCos(a2) * b_len, b2y = by + FastSin(a2) * b_len;
+            DrawHiLine(pbx, pby, projX(b1x), projY(b1x, b1y), br, bg, bb, false);
+            DrawHiLine(pbx, pby, projX(b2x), projY(b2x, b2y), br, bg, bb, false);
+        }
 
-        // Inner hexagonal crystal facet at 30% radius
-        if (radius >= 11.5f) {
-            const float ix = cx + ca * (radius * 0.30f);
-            const float iy = cy + sa * (radius * 0.30f);
-            const float il = radius * 0.24f;
-            DrawHiLine(ix, iy, ix + FastCos(a1) * il, iy + FastSin(a1) * il, br, bg, bb, false);
-            DrawHiLine(ix, iy, ix + FastCos(a2) * il, iy + FastSin(a2) * il, br, bg, bb, false);
+        if (has_inner_hex) {
+            const float ix = ca * (radius * 0.32f);
+            const float iy = sa * (radius * 0.32f);
+            hex_x[k] = projX(ix);
+            hex_y[k] = projY(ix, iy);
         }
     }
-    // Pure white-hot crystal gem center
-    AddHiGlow3(static_cast<int>(cx + 0.5f), static_cast<int>(cy + 0.5f),
-               static_cast<int>(255 * gain), static_cast<int>(255 * gain),
-               static_cast<int>(255 * gain));
+
+    if (has_inner_hex) {
+        const int hr = (mr * 175) >> 8, hg = (mg * 175) >> 8, hb = (mb * 175) >> 8;
+        for (int k = 0; k < 6; ++k) {
+            const int nk = (k + 1) % 6;
+            DrawHiLine(hex_x[k], hex_y[k], hex_x[nk], hex_y[nk], hr, hg, hb, false);
+        }
+    }
+
+    // Crisp crystalline center glint scaled harmoniously to flake size
+    const int icx = static_cast<int>(cx + 0.5f);
+    const int icy = static_cast<int>(cy + 0.5f);
+    if (radius >= 7.5f) {
+        AddHiGlow3(icx, icy, static_cast<int>(255 * eff_gain), static_cast<int>(255 * eff_gain),
+                   static_cast<int>(255 * eff_gain));
+    } else {
+        AddDot2x2(icx, icy, static_cast<int>(240 * eff_gain), static_cast<int>(248 * eff_gain),
+                  static_cast<int>(255 * eff_gain));
+    }
 }
 
-void HoloRenderer::DrawHiApexStar(float cx, float cy, float t_sec, float gain) {
+// True 5-pointed faceted golden crown star (matching reference image!) with warm golden halo & lens flare
+void HoloRenderer::DrawFivePointGoldStar(float cx, float cy, float radius, float t_sec,
+                                         float gain) {
     if (gain <= 0.02f) return;
-    const float breath = 0.92f + 0.14f * FastSin(t_sec * 3.4f);
-    const float v_len = 24.0f * breath;
-    const float h_len = 19.0f * breath;
-    const float d_len = 12.5f * (0.94f + 0.14f * FastCos(t_sec * 4.2f));
+    const float breath = 0.94f + 0.10f * FastSin(t_sec * 3.2f);
+    const float r_out = radius * breath;
+    const float r_in = r_out * 0.41f;
     const int icx = static_cast<int>(cx + 0.5f);
     const int icy = static_cast<int>(cy + 0.5f);
 
-    // 1. Soft optical radial cyan-gold glow bloom behind the star (radius 14px)
-    for (int dy = -13; dy <= 13; ++dy) {
-        for (int dx = -13; dx <= 13; ++dx) {
+    // 1. Soft warm golden radial halo bloom behind the star
+    const int bloom_r = static_cast<int>(r_out * 0.95f);
+    const int bloom_r2 = bloom_r * bloom_r;
+    for (int dy = -bloom_r; dy <= bloom_r; ++dy) {
+        for (int dx = -bloom_r; dx <= bloom_r; ++dx) {
             const int d2 = dx * dx + dy * dy;
-            if (d2 > 169) continue;
-            const float fall = 1.0f - (static_cast<float>(d2) / 169.0f);
-            const float w = fall * fall * 0.42f * gain;
-            AddHiPixel(icx + dx, icy + dy, static_cast<int>(120 * w), static_cast<int>(225 * w),
-                       static_cast<int>(255 * w));
+            if (d2 > bloom_r2) continue;
+            const float fall = 1.0f - (static_cast<float>(d2) / static_cast<float>(bloom_r2));
+            const float w = fall * fall * 0.36f * gain;
+            AddPixel(icx + dx, icy + dy, static_cast<int>(255 * w), static_cast<int>(205 * w),
+                     static_cast<int>(78 * w));
         }
     }
 
-    // 2. Tapered 4-point Bethlehem faceted diamond crystal spikes (wide core tapering to razor tips!)
-    for (int step = -static_cast<int>(v_len); step <= static_cast<int>(v_len); ++step) {
-        const float u = std::fabs(static_cast<float>(step)) / v_len;
-        const float half_w = 3.8f * (1.0f - u) * (1.0f - u);
-        const float fade = (1.0f - u * 0.72f) * gain;
-        const int hw = static_cast<int>(half_w + 0.5f);
-        for (int dx = -hw; dx <= hw; ++dx) {
-            const float core = 1.0f - (static_cast<float>(std::abs(dx)) / (half_w + 0.8f));
-            const float k = fade * (0.45f + 0.55f * core);
-            AddHiPixel(icx + dx, icy + step, static_cast<int>((185 + 70 * core) * k),
-                       static_cast<int>((235 + 20 * core) * k), static_cast<int>(255 * k));
-        }
+    // 2. Layered concentric faceted 5-pointed star fill (golden outer rim -> luminous white-gold heart)
+    float vx[10], vy[10];
+    for (int k = 0; k < 10; ++k) {
+        const float a = -kPi * 0.5f + static_cast<float>(k) * (kPi / 5.0f);
+        const float rr = (k & 1) ? r_in : r_out;
+        vx[k] = FastCos(a) * rr;
+        vy[k] = FastSin(a) * rr;
     }
-    for (int step = -static_cast<int>(h_len); step <= static_cast<int>(h_len); ++step) {
-        const float u = std::fabs(static_cast<float>(step)) / h_len;
-        const float half_w = 3.2f * (1.0f - u) * (1.0f - u);
-        const float fade = (1.0f - u * 0.72f) * gain;
-        const int hw = static_cast<int>(half_w + 0.5f);
-        for (int dy = -hw; dy <= hw; ++dy) {
-            const float core = 1.0f - (static_cast<float>(std::abs(dy)) / (half_w + 0.8f));
-            const float k = fade * (0.45f + 0.55f * core);
-            AddHiPixel(icx + step, icy + dy, static_cast<int>((175 + 80 * core) * k),
-                       static_cast<int>((232 + 23 * core) * k), static_cast<int>(255 * k));
+    for (int layer = 1; layer <= 8; ++layer) {
+        const float sc = static_cast<float>(layer) / 8.0f;
+        const float inv = 1.0f - sc;
+        const int lr = static_cast<int>((255.0f) * gain * (0.68f + 0.32f * inv));
+        const int lg = static_cast<int>((196.0f + 56.0f * inv) * gain * (0.68f + 0.32f * inv));
+        const int lb = static_cast<int>((68.0f + 172.0f * inv) * gain * (0.68f + 0.32f * inv));
+        for (int k = 0; k < 10; ++k) {
+            const int nk = (k + 1) % 10;
+            DrawGlowLine(cx + vx[k] * sc, cy + vy[k] * sc, cx + vx[nk] * sc, cy + vy[nk] * sc, lr,
+                         lg, lb, false);
         }
     }
 
-    // 3. Secondary warm-gold diagonal diffraction rays
-    const int dr = static_cast<int>(255 * gain * 0.88f);
-    const int dg = static_cast<int>(232 * gain * 0.88f);
-    const int db = static_cast<int>(185 * gain * 0.88f);
-    DrawHiLine(cx - d_len, cy - d_len, cx + d_len, cy + d_len, dr, dg, db, false);
-    DrawHiLine(cx - d_len, cy + d_len, cx + d_len, cy - d_len, dr, dg, db, false);
-
-    // 4. 6 tiny orbiting stardust glints around the Bethlehem star
-    for (int k = 0; k < 6; ++k) {
-        const float ang = t_sec * 1.15f + static_cast<float>(k) * (kTwoPi / 6.0f);
-        const float r = 13.5f + 2.5f * FastSin(t_sec * 3.0f + static_cast<float>(k));
-        const float tw = 0.35f + 0.65f * (0.5f + 0.5f * FastSin(t_sec * 6.5f + static_cast<float>(k) * 1.7f));
-        const int gx = static_cast<int>(cx + FastCos(ang) * r + 0.5f);
-        const int gy = static_cast<int>(cy + FastSin(ang) * r + 0.5f);
-        AddHiGlow3(gx, gy, static_cast<int>(255 * tw * gain), static_cast<int>(246 * tw * gain),
-                   static_cast<int>(210 * tw * gain));
+    // 3. Bright 5-facet crystalline ridge highlights from heart to all 5 star tips
+    for (int k = 0; k < 10; k += 2) {
+        DrawGlowLine(cx, cy, cx + vx[k], cy + vy[k], static_cast<int>(255 * gain),
+                     static_cast<int>(245 * gain), static_cast<int>(195 * gain), false);
     }
 
-    // 5. Dazzling pure-white crystal jewel heart
-    AddHiGlow3(icx, icy, static_cast<int>(255 * gain), static_cast<int>(255 * gain),
-               static_cast<int>(255 * gain));
+    // 4. Delicate 4-ray diamond diffraction spikes & pure white-hot jewel heart
+    const float flare = r_out * 1.48f;
+    const int fr = static_cast<int>(255 * gain * 0.72f);
+    const int fg = static_cast<int>(232 * gain * 0.72f);
+    const int fb = static_cast<int>(155 * gain * 0.72f);
+    DrawGlowLine(cx - flare, cy, cx + flare, cy, fr, fg, fb, false);
+    DrawGlowLine(cx, cy - flare * 1.1f, cx, cy + flare * 0.9f, fr, fg, fb, false);
+    AddGlow5(icx, icy, static_cast<int>(255 * gain), static_cast<int>(252 * gain),
+             static_cast<int>(230 * gain));
 }
 
 void HoloRenderer::DrawHiStarburst(float cx, float cy, float radius, int r, int g, int b,
@@ -647,11 +638,15 @@ void HoloRenderer::DrawHiSprite2x(int cx, int cy, const uint8_t* mask, int w, in
 }
 
 void HoloRenderer::ResolveColor(uint8_t slot, uint8_t& r, uint8_t& g, uint8_t& b) const {
-    switch (slot) {
+    switch (slot & 7u) {
         case 0: UnpackRgb(recipe_.primary_color, r, g, b); break;
         case 1: UnpackRgb(recipe_.secondary_color, r, g, b); break;
         case 2: UnpackRgb(recipe_.particle_color, r, g, b); break;
-        default: r = 255; g = 250; b = 240; break;
+        case 3: r = 255; g = 252; b = 244; break;  // Starlight Pure Diamond White
+        case 4: r = 255; g = 212; b = 92; break;   // Champagne Gold (spiral ribbons & warm ornaments)
+        case 5: r = 255; g = 56; b = 108; break;   // Ruby Rose Red (ornaments & festive jewels)
+        case 6: r = 196; g = 132; b = 255; break;  // Royal Amethyst Violet (aurora & jewel accents)
+        default: r = 56; g = 138; b = 255; break;  // Deep Sapphire Ice Blue
     }
 }
 
@@ -662,17 +657,15 @@ bool HoloRenderer::Project3D(float x, float y, float z, float cosY, float sinY, 
     // Elevated 18-degree downward camera pitch (cos=0.9511, sin=0.3090) for strong 3D tabletop depth!
     const float ry = y * 0.9511f - rz * 0.3090f;
     const float rz2 = y * 0.3090f + rz * 0.9511f;
-    // Closer virtual camera (denom=2.32+rz2) with grander focal scale (+25% linear / +56% area!)
-    // keeping strong 18-deg tabletop 3D depth while filling the central prism window majestically!
+    // Native 360x360 projection (4x sharper pixel resolution than legacy 180x180 upscale!)
     const float denom = 2.32f + rz2;
     if (denom < 0.55f) return false;
-    const float inv_z = 222.0f / denom;
+    const float inv_z = 444.0f / denom;
     out_x = static_cast<float>(cx) + rx * inv_z;
     out_y = static_cast<float>(cy) + ry * inv_z;
     out_z = rz2;
-    // Clean guard inside 180x180 cloud buffer (360x360 stage still retains 60px black screen margin)
-    return (out_x >= 3.0f && out_x <= static_cast<float>(kCloudSize - 4) && out_y >= 3.0f &&
-            out_y <= static_cast<float>(kCloudSize - 4));
+    return (out_x >= 6.0f && out_x <= static_cast<float>(kSize - 7) && out_y >= 6.0f &&
+            out_y <= static_cast<float>(kSize - 7));
 }
 
 void HoloRenderer::AddCloudPt(float x, float y, float z, uint8_t col_slot, uint8_t flags,
@@ -713,41 +706,68 @@ void HoloRenderer::AddPoly3D(const float* xs, const float* ys, const float* zs, 
 
 // ==================== 4 Hero Festivals + 1 Custom Anniversary ====================
 
-// 1. Christmas (Reference-Photo Faithful: 880 sparkling stardust particles + beaded spiral ribbon!)
+// 1. Christmas (Reference-Photo Ultra-Vivid Jewel-Dust Tree: 960 glowing sapphire-cyan-emerald
+//    conifer stardust + 320 blazing gold spiral ribbon + 64 ruby/gold/violet ornaments + 100 base stars!)
 void HoloRenderer::BuildChristmas() {
     oscillate_yaw_ = false;
-    // NO harsh wireframe tube! Pure shimmering crystalline 3D stardust cone matching reference photo:
-    // 1) 620 dense volumetric twinkling pine-tree star particles (5 layered conifer tiers)
-    for (int i = 0; i < 620; ++i) {
+    // 1) 960 lush volumetric twinkling pine-tree jewel particles (6 sculpted conifer bough tiers)
+    for (int i = 0; i < 960; ++i) {
         const float u = std::sqrt(Rand01());
         const float y = -0.68f + u * 1.24f;
-        const float tier = 0.84f + 0.16f * std::sin(u * 5.0f * kTwoPi);
-        const float r = (0.035f + u * 0.59f) * tier * RandRange(0.55f, 1.04f);
+        const float tier = 0.80f + 0.20f * std::sin(u * 6.0f * kTwoPi);
+        const float radial_fill = (i % 4 == 0) ? RandRange(0.25f, 0.72f) : RandRange(0.66f, 1.05f);
+        const float r = (0.035f + u * 0.60f) * tier * radial_fill;
         const float ang = RandRange(0.0f, kTwoPi);
-        const uint8_t col = (u > 0.72f && Rand01() < 0.72f)
-                                ? 1
-                                : (Rand01() < 0.24f ? 2 : (Rand01() < 0.14f ? 3 : 0));
-        const uint8_t fl = kFlagTwinkle | ((i % 3 == 0) ? kFlagLarge : 0) |
-                           ((Rand01() < 0.22f) ? kFlagBright : 0);
+        uint8_t col = 0;
+        const float c_pick = Rand01();
+        if (u > 0.75f && c_pick < 0.60f) {
+            col = 1;  // Emerald-aqua skirt glow
+        } else if (c_pick < 0.34f) {
+            col = 7;  // Rich sapphire ice blue
+        } else if (c_pick < 0.66f) {
+            col = 0;  // Luminous glacial cyan
+        } else if (c_pick < 0.85f) {
+            col = 2;  // Ice-white shimmer
+        } else {
+            col = 3;  // Pure diamond starlight white
+        }
+        const uint8_t fl = kFlagTwinkle | ((i & 1) ? kFlagLarge : 0) |
+                           ((c_pick > 0.68f) ? kFlagBright : 0);
         AddCloudPt(std::cos(ang) * r, y, std::sin(ang) * r, col, fl,
-                   static_cast<uint8_t>(RandRange(175.0f, 255.0f)));
+                   static_cast<uint8_t>(RandRange(200.0f, 255.0f)));
     }
-    // 2) 210 luminous beaded 4.5-turn double-strand spiral stardust ribbon wrapping the tree!
-    for (int i = 0; i < 210; ++i) {
-        const float u = static_cast<float>(i) / 209.0f;
-        const float y = -0.66f + u * 1.21f + RandRange(-0.014f, 0.014f);
-        const float ang = u * 4.5f * kTwoPi + RandRange(-0.06f, 0.06f);
-        const float r = (0.048f + u * 0.605f) + RandRange(-0.015f, 0.015f);
-        const uint8_t col = (i % 3 == 0) ? 3 : ((u > 0.74f) ? 1 : 2);
+    // 2) 320 blazing Champagne-Gold double-strand 4.5-turn spiral ribbon wrapping the entire tree!
+    for (int i = 0; i < 320; ++i) {
+        const float u = static_cast<float>(i) / 319.0f;
+        const float y = -0.66f + u * 1.22f + RandRange(-0.011f, 0.011f);
+        const float ang = u * 4.5f * kTwoPi + ((i & 1) ? 0.055f : -0.055f);
+        const float r = (0.052f + u * 0.620f) + RandRange(-0.012f, 0.012f);
+        const uint8_t col = (i % 3 == 0) ? 3 : 4;  // White-hot diamond spine + warm champagne gold
         AddCloudPt(std::cos(ang) * r, y, std::sin(ang) * r, col,
-                   kFlagTwinkle | kFlagLarge | kFlagBright, 252);
+                   kFlagTwinkle | kFlagLarge | kFlagBright, 255);
     }
-    // 3) 50 radiant emerald-cyan base skirt stars hovering right above the holographic rings
-    for (int i = 0; i < 50; ++i) {
-        const float ang = static_cast<float>(i) * (kTwoPi / 50.0f);
-        const float r = 0.55f + RandRange(-0.05f, 0.06f);
-        AddCloudPt(std::cos(ang) * r, 0.54f + RandRange(-0.03f, 0.02f), std::sin(ang) * r, 1,
+    // 3) 64 vibrant colorful glowing ornaments & mini gift lights (ruby red, gold, violet, pearl)
+    static constexpr uint8_t kOrnColors[4] = {5, 4, 6, 3};
+    for (int i = 0; i < 64; ++i) {
+        const float u = 0.12f + 0.84f * (static_cast<float>(i) / 63.0f);
+        const float y = -0.66f + u * 1.20f;
+        const float tier = 0.84f + 0.16f * std::sin(u * 6.0f * kTwoPi);
+        const float r = (0.05f + u * 0.61f) * tier * RandRange(0.92f, 1.06f);
+        const float ang = static_cast<float>(i) * 2.39996f;
+        const uint8_t oc = kOrnColors[i & 3];
+        AddCloudPt(std::cos(ang) * r, y, std::sin(ang) * r, oc,
+                   kFlagTwinkle | kFlagLarge | kFlagBright, 255);
+        AddCloudPt(std::cos(ang + 0.035f) * (r + 0.015f), y + 0.015f,
+                   std::sin(ang + 0.035f) * (r + 0.015f), (oc == 3) ? 4 : 3,
                    kFlagTwinkle | kFlagLarge | kFlagBright, 245);
+    }
+    // 4) 100 radiant emerald-aqua & gold base skirt stars hovering above the holographic rings
+    for (int i = 0; i < 100; ++i) {
+        const float ang = static_cast<float>(i) * (kTwoPi / 100.0f);
+        const float r = 0.56f + RandRange(-0.06f, 0.07f);
+        AddCloudPt(std::cos(ang) * r, 0.54f + RandRange(-0.03f, 0.02f), std::sin(ang) * r,
+                   (i % 5 == 0) ? 4 : ((i % 3 == 0) ? 0 : 1),
+                   kFlagTwinkle | kFlagLarge | kFlagBright, 250);
     }
 }
 
@@ -788,14 +808,23 @@ void HoloRenderer::BuildSpringLantern() {
         AddEdge3D(tx, 0.30f, 0.0f, tx * 1.15f, 0.68f, 0.0f, (t == 0) ? 1 : 0,
                   kFlagSway | kFlagBright, 225, 1);
     }
-    for (int i = 0; i < 420; ++i) {
-        const float th = 0.18f * kPi + Rand01() * 0.64f * kPi;
+    for (int i = 0; i < 820; ++i) {
+        const float th = 0.17f * kPi + Rand01() * 0.66f * kPi;
         const float phi = RandRange(0.0f, kTwoPi);
-        const float r = 0.56f * std::pow(std::sin(th), 0.78f);
-        AddCloudPt(std::cos(phi) * r, -0.09f - 0.42f * std::cos(th), std::sin(phi) * r,
-                   (i % 4 == 0) ? 1 : ((i % 9 == 0) ? 3 : 0),
-                   kFlagTwinkle | ((i % 7 == 0) ? kFlagLarge : 0),
-                   static_cast<uint8_t>(RandRange(160.0f, 240.0f)));
+        const bool inner = (i % 4 == 0);
+        const float r = (inner ? RandRange(0.18f, 0.44f) : 0.57f) * std::pow(std::sin(th), 0.78f);
+        const uint8_t col = inner ? ((i % 8 == 0) ? 3 : 4)
+                                  : ((i % 5 == 0) ? 4 : ((i % 7 == 0) ? 5 : 0));
+        AddCloudPt(std::cos(phi) * r, -0.09f - 0.42f * std::cos(th), std::sin(phi) * r, col,
+                   kFlagTwinkle | ((i % 6 == 0) ? kFlagLarge : 0) | (inner ? kFlagBright : 0),
+                   static_cast<uint8_t>(RandRange(165.0f, 252.0f)));
+    }
+    // 96 swaying champagne-gold tassel stardust beads
+    for (int i = 0; i < 96; ++i) {
+        const float tx = RandRange(-0.14f, 0.14f);
+        const float ty = RandRange(0.31f, 0.69f);
+        AddCloudPt(tx, ty, RandRange(-0.06f, 0.06f), (i % 3 == 0) ? 4 : 0,
+                   kFlagSway | kFlagTwinkle | ((i % 5 == 0) ? kFlagLarge : 0), 235);
     }
 }
 
@@ -831,12 +860,17 @@ void HoloRenderer::BuildHalloween() {
     const float mz[9] = {0.25f, 0.28f, 0.30f, 0.31f, 0.31f, 0.31f, 0.30f, 0.28f, 0.25f};
     AddPoly3D(mx, my, mz, 9, false, 3, kFlagBright, 255, 1);
 
-    for (int i = 0; i < 400; ++i) {
+    for (int i = 0; i < 780; ++i) {
         const float a = RandRange(0.0f, kTwoPi);
         const float r = std::sqrt(Rand01());
-        AddCloudPt(std::cos(a) * 0.58f * r, 0.04f + std::sin(a) * 0.42f * r, RandRange(-0.22f, 0.20f),
-                   (r > 0.82f || std::sin(a) > 0.35f) ? 1 : 0,
-                   kFlagTwinkle | ((i % 7 == 0) ? kFlagLarge : 0), 195);
+        const float lobe = 0.90f + 0.10f * std::cos(a * 8.0f);
+        const bool candle_core = (r < 0.42f && (i % 3 == 0));
+        const uint8_t col = candle_core ? 4
+                                        : ((r > 0.80f || std::sin(a) > 0.38f) ? 6 : 0);
+        AddCloudPt(std::cos(a) * 0.59f * r * lobe, 0.04f + std::sin(a) * 0.43f * r,
+                   RandRange(-0.24f, 0.22f), col,
+                   kFlagTwinkle | ((i % 6 == 0) ? kFlagLarge : 0) | (candle_core ? kFlagBright : 0),
+                   static_cast<uint8_t>(RandRange(170.0f, 248.0f)));
     }
 }
 
@@ -871,20 +905,24 @@ void HoloRenderer::BuildMidAutumn() {
     const float cy1[7] = {0.26f, 0.20f, 0.26f, 0.21f, 0.27f, 0.21f, 0.26f};
     AddPoly3D(cx1, cy1, nullptr, 7, false, 1, kFlagBright | kFlagSway, 230, 1);
 
-    // Moon disc & tilted stardust ring (520 pts)
-    for (int i = 0; i < 300; ++i) {
-        const float r = std::sqrt(Rand01()) * 0.44f;
+    // Luminous pearlescent 3D lunar sphere (560 pts) + dual-band Saturn stardust ring (340 pts)
+    for (int i = 0; i < 560; ++i) {
+        const float r = std::sqrt(Rand01()) * 0.45f;
         const float a = RandRange(0.0f, kTwoPi);
-        AddCloudPt(std::cos(a) * r, -0.10f + std::sin(a) * r, RandRange(-0.08f, 0.10f),
-                   (i % 3 == 0) ? 2 : 0, kFlagTwinkle,
-                   static_cast<uint8_t>(RandRange(145.0f, 235.0f)));
+        const float lx = std::cos(a) * r, ly = -0.10f + std::sin(a) * r;
+        const float z_sphere = std::sqrt(std::max(0.0f, 0.46f * 0.46f - r * r)) *
+                               ((i & 1) ? 0.42f : -0.32f);
+        const uint8_t col = (i % 5 == 0) ? 3 : ((i % 3 == 0) ? 4 : 0);
+        AddCloudPt(lx, ly, z_sphere, col,
+                   kFlagTwinkle | ((i % 7 == 0) ? kFlagLarge : 0) | ((r > 0.38f) ? kFlagBright : 0),
+                   static_cast<uint8_t>(RandRange(155.0f, 248.0f)));
     }
-    for (int i = 0; i < 220; ++i) {
-        const float phi = static_cast<float>(i) * (kTwoPi / 220.0f);
-        const float r = 0.64f + RandRange(-0.06f, 0.10f);
+    for (int i = 0; i < 340; ++i) {
+        const float phi = static_cast<float>(i) * (kTwoPi / 340.0f);
+        const float r = ((i & 1) ? 0.62f : 0.72f) + RandRange(-0.04f, 0.05f);
         const float lx = std::cos(phi) * r, lz = std::sin(phi) * r;
-        AddCloudPt(lx, -0.10f - lz * 0.40f, lz * 0.91f, (i % 4 == 0) ? 3 : 1,
-                   kFlagBright | kFlagTwinkle | ((i % 6 == 0) ? kFlagLarge : 0), 235);
+        AddCloudPt(lx, -0.10f - lz * 0.40f, lz * 0.91f, (i % 4 == 0) ? 3 : ((i & 1) ? 4 : 1),
+                   kFlagBright | kFlagTwinkle | ((i % 5 == 0) ? kFlagLarge : 0), 245);
     }
 }
 
@@ -923,13 +961,25 @@ void HoloRenderer::BuildBirthday() {
                        (u < 0.5f) ? 3 : 1, kFlagCandle | kFlagSway | kFlagBright | kFlagLarge, 255);
         }
     }
-    for (int i = 0; i < 360; ++i) {
-        const bool upper = (i < 150);
+    for (int i = 0; i < 720; ++i) {
+        const bool upper = (i < 300);
         const float phi = RandRange(0.0f, kTwoPi);
-        const float r = upper ? 0.36f : 0.56f;
+        const float r = (upper ? 0.36f : 0.56f) * RandRange(0.86f, 1.02f);
         const float y = upper ? RandRange(-0.17f, 0.13f) : RandRange(0.15f, 0.48f);
-        AddCloudPt(std::cos(phi) * r, y, std::sin(phi) * r, (i % 4 == 0) ? 2 : ((i % 7 == 0) ? 1 : 0),
-                   kFlagTwinkle | ((i % 8 == 0) ? kFlagLarge : 0), 200);
+        const uint8_t col = (i % 5 == 0) ? 4 : ((i % 4 == 0) ? 2 : ((i % 7 == 0) ? 1 : 0));
+        AddCloudPt(std::cos(phi) * r, y, std::sin(phi) * r, col,
+                   kFlagTwinkle | ((i % 6 == 0) ? kFlagLarge : 0) | ((i % 11 == 0) ? kFlagBright : 0),
+                   static_cast<uint8_t>(RandRange(175.0f, 248.0f)));
+    }
+    // 64 colorful glowing frosting jewel pearls along both cake tiers
+    static constexpr uint8_t kSprinkleCols[4] = {4, 5, 6, 3};
+    for (int i = 0; i < 64; ++i) {
+        const bool upper = (i < 28);
+        const float phi = static_cast<float>(i) * (kTwoPi / (upper ? 28.0f : 36.0f));
+        const float r = upper ? 0.38f : 0.58f;
+        const float y = upper ? -0.17f : 0.15f;
+        AddCloudPt(std::cos(phi) * r, y, std::sin(phi) * r, kSprinkleCols[i & 3],
+                   kFlagTwinkle | kFlagLarge | kFlagBright, 255);
     }
 }
 
@@ -1568,14 +1618,35 @@ void HoloRenderer::RebuildScene() {
         case VisualTemplate::kTermWinterLantern: BuildWinterLantern(recipe_.template_variant); break;
     }
 
-    // Atmospheric volumetric stardust nebula around EVERY sculpture (instant collector-grade depth!)
-    const int nebula_pts = std::min(48, kMaxCloud - cloud_count_);
+    // HD Contour Volumetric Jewel-Dust Enrichment Pass for ALL 24 Solar Terms & Edge Sculptures:
+    // Wraps every traditional silhouette in ~650 vivid shimmering 3D stardust & diamond-glint jewels!
+    if (edge_count_ > 0 && recipe_.builtin_template != VisualTemplate::kChristmas) {
+        const int target_enrich = std::min(650, std::max(0, kMaxCloud - cloud_count_ - 130));
+        for (int i = 0; i < target_enrich; ++i) {
+            const Edge3D& e = edges_[i % edge_count_];
+            const float u = Rand01();
+            const float px = e.x0 + (e.x1 - e.x0) * u + RandRange(-0.028f, 0.028f);
+            const float py = e.y0 + (e.y1 - e.y0) * u + RandRange(-0.028f, 0.028f);
+            const float pz = e.z0 + (e.z1 - e.z0) * u + RandRange(-0.052f, 0.052f);
+            const uint8_t col = (i % 7 == 0) ? 3 : ((i % 11 == 0) ? 4 : e.color_slot);
+            const uint8_t fl = (e.flags & (kFlagSway | kFlagBreath | kFlagNoRotate | kFlagRingB |
+                                           kFlagCandle)) |
+                               kFlagTwinkle | ((i & 1) ? kFlagLarge : 0) |
+                               ((i % 3 == 0) ? kFlagBright : 0);
+            AddCloudPt(px, py, pz, col, fl, static_cast<uint8_t>(RandRange(200.0f, 255.0f)));
+        }
+    }
+
+    // Atmospheric volumetric diamond stardust nebula around EVERY sculpture (vivid collector depth!)
+    const int nebula_pts = std::min(128, kMaxCloud - cloud_count_);
     for (int i = 0; i < nebula_pts; ++i) {
         const float a = RandRange(0.0f, kTwoPi);
-        const float r = RandRange(0.46f, 0.84f);
-        const float y = RandRange(-0.66f, 0.52f);
-        AddCloudPt(std::cos(a) * r, y, std::sin(a) * r, (i % 3 == 0) ? 2 : (i & 1),
-                   kFlagTwinkle | kFlagRingB, static_cast<uint8_t>(RandRange(95.0f, 155.0f)));
+        const float r = RandRange(0.46f, 0.86f);
+        const float y = RandRange(-0.68f, 0.54f);
+        const uint8_t col = (i % 4 == 0) ? 3 : ((i % 3 == 0) ? 2 : (i & 1));
+        AddCloudPt(std::cos(a) * r, y, std::sin(a) * r, col,
+                   kFlagTwinkle | kFlagRingB | ((i % 3 == 0) ? kFlagLarge : 0),
+                   static_cast<uint8_t>(RandRange(145.0f, 225.0f)));
     }
 }
 
@@ -1588,7 +1659,9 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
 
     auto addCloudPuff = [&](float cx, float cy, float cz, float rx, float ry, float rz, int pts,
                             uint8_t col_a, uint8_t col_b) {
-        for (int i = 0; i < pts; ++i) {
+        // Scale volumetric cloud density +95% for ultra-vivid native 360x360 jewel-dust clouds!
+        const int scaled_pts = (pts * 195) / 100;
+        for (int i = 0; i < scaled_pts; ++i) {
             const float u = RandRange(-1.0f, 1.0f);
             const float th = RandRange(0.0f, kTwoPi);
             const float rad = std::cbrt(Rand01());
@@ -1597,23 +1670,23 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
             const float py = cy + rad * u * ry;
             const float pz = cz + rad * sr * std::sin(th) * rz;
             AddCloudPt(px, py, pz, (u < -0.15f) ? col_b : col_a,
-                       kFlagTwinkle | ((i % 4 == 0) ? kFlagLarge : 0) |
-                           ((u < -0.45f) ? kFlagBright : 0),
-                       static_cast<uint8_t>(RandRange(165.0f, 245.0f)));
+                       kFlagTwinkle | ((i & 1) ? kFlagLarge : 0) |
+                           ((u < -0.35f) ? kFlagBright : 0),
+                       static_cast<uint8_t>(RandRange(190.0f, 255.0f)));
         }
     };
 
     switch (cond) {
         case WeatherCondition::kSunnyDay: {
             oscillate_yaw_ = false;
-            for (int i = 0; i < 360; ++i) {
+            for (int i = 0; i < 640; ++i) {
                 const float u = RandRange(-1.0f, 1.0f);
                 const float th = RandRange(0.0f, kTwoPi);
-                const float r = 0.30f * (0.45f + 0.55f * std::sqrt(Rand01()));
+                const float r = 0.31f * (0.42f + 0.58f * std::sqrt(Rand01()));
                 const float sr = std::sqrt(std::max(0.0f, 1.0f - u * u));
                 AddCloudPt(r * sr * std::cos(th), -0.06f + r * u, r * sr * std::sin(th),
-                           (r < 0.19f) ? 3 : ((i % 3 == 0) ? 2 : 0),
-                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 248);
+                           (r < 0.19f) ? 3 : ((i % 3 == 0) ? 4 : 0),
+                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 250);
             }
             for (int i = 0; i < 12; ++i) {
                 const float a = static_cast<float>(i) * (kTwoPi / 12.0f);
@@ -1626,14 +1699,14 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
                 const float rr = (ring == 0) ? 0.52f : 0.64f;
                 const float tilt = (ring == 0) ? 0.45f : -0.62f;
                 const float ct = std::cos(tilt), st = std::sin(tilt);
-                for (int i = 0; i < 96; ++i) {
-                    const float a = static_cast<float>(i) * (kTwoPi / 96.0f);
+                for (int i = 0; i < 150; ++i) {
+                    const float a = static_cast<float>(i) * (kTwoPi / 150.0f);
                     const float lx = std::cos(a) * rr;
                     const float lz = std::sin(a) * rr;
-                    AddCloudPt(lx * ct, -0.06f + lx * st, lz, ring == 0 ? 0 : 1,
+                    AddCloudPt(lx * ct, -0.06f + lx * st, lz, ring == 0 ? 4 : 1,
                                kFlagTwinkle | (ring == 1 ? kFlagRingB : 0) |
                                    ((i % 5 == 0) ? kFlagLarge : 0),
-                               220);
+                               225);
                 }
             }
             break;
@@ -1654,34 +1727,37 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
             }
             AddPoly3D(ix, iy, nullptr, 16, false, 0, kFlagBright, 225, 0);
             int added = 0;
-            for (int tries = 0; tries < 1400 && added < 300; ++tries) {
+            for (int tries = 0; tries < 2200 && added < 520; ++tries) {
                 const float px = RandRange(-0.46f, 0.38f);
                 const float py = RandRange(-0.58f, 0.38f);
                 const float dx1 = px - 0.04f, dy1 = py + 0.10f;
                 const float dx2 = px - 0.22f, dy2 = py + 0.15f;
                 if (dx1 * dx1 + dy1 * dy1 <= 0.45f * 0.45f &&
                     dx2 * dx2 + dy2 * dy2 >= 0.35f * 0.35f) {
-                    AddCloudPt(px, py, RandRange(-0.08f, 0.08f), (added % 3 == 0) ? 2 : 0,
+                    AddCloudPt(px, py, RandRange(-0.08f, 0.08f),
+                               (added % 4 == 0) ? 3 : ((added % 3 == 0) ? 4 : 0),
                                kFlagTwinkle | ((added % 4 == 0) ? kFlagLarge : 0) | kFlagBright,
-                               238);
+                               244);
                     ++added;
                 }
             }
-            for (int i = 0; i < 240; ++i) {
-                const float s = RandRange(-0.80f, 0.80f);
-                const float sy = -0.22f + s * 0.30f + RandRange(-0.22f, 0.22f);
-                AddCloudPt(s, sy, RandRange(-0.34f, -0.10f), (i % 4 == 0) ? 3 : ((i & 1) ? 1 : 0),
-                           kFlagTwinkle | kFlagRingB | ((i % 7 == 0) ? kFlagLarge : 0), 210);
+            for (int i = 0; i < 380; ++i) {
+                const float s = RandRange(-0.82f, 0.82f);
+                const float sy = -0.22f + s * 0.30f + RandRange(-0.24f, 0.24f);
+                AddCloudPt(s, sy, RandRange(-0.34f, -0.10f),
+                           (i % 4 == 0) ? 3 : ((i % 3 == 0) ? 7 : ((i & 1) ? 1 : 0)),
+                           kFlagTwinkle | kFlagRingB | ((i % 6 == 0) ? kFlagLarge : 0), 220);
             }
             break;
         }
         case WeatherCondition::kCloudy: {
             oscillate_yaw_ = true;
-            for (int i = 0; i < 95; ++i) {
+            for (int i = 0; i < 165; ++i) {
                 const float a = RandRange(0.0f, kTwoPi);
-                const float r = 0.20f * std::sqrt(Rand01());
-                AddCloudPt(0.32f + std::cos(a) * r, -0.28f + std::sin(a) * r, -0.18f, 2,
-                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 235);
+                const float r = 0.21f * std::sqrt(Rand01());
+                AddCloudPt(0.32f + std::cos(a) * r, -0.28f + std::sin(a) * r, -0.18f,
+                           (i % 3 == 0) ? 4 : 2,
+                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 240);
             }
             addCloudPuff(-0.24f, 0.02f, 0.02f, 0.32f, 0.21f, 0.22f, 165, 0, 1);
             addCloudPuff(0.04f, -0.09f, 0.05f, 0.36f, 0.26f, 0.24f, 210, 0, 3);
@@ -1734,24 +1810,24 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
                 }
                 AddPoly3D(cx, cy, nullptr, 9, false, 0, kFlagSway | kFlagBright, 235, 0);
             }
-            for (int i = 0; i < 380; ++i) {
+            for (int i = 0; i < 660; ++i) {
                 const float px = RandRange(-0.78f, 0.78f);
                 const float py = RandRange(-0.46f, 0.42f);
                 AddCloudPt(px, py, RandRange(-0.24f, 0.24f), (i % 3 == 0) ? 2 : ((i & 1) ? 0 : 1),
                            kFlagTwinkle | kFlagSway | ((i % 5 == 0) ? kFlagLarge : 0),
-                           static_cast<uint8_t>(RandRange(120.0f, 210.0f)));
+                           static_cast<uint8_t>(RandRange(130.0f, 225.0f)));
             }
             break;
         }
     }
 
-    const int nebula_pts = std::min(44, kMaxCloud - cloud_count_);
+    const int nebula_pts = std::min(88, kMaxCloud - cloud_count_);
     for (int i = 0; i < nebula_pts; ++i) {
         const float a = RandRange(0.0f, kTwoPi);
-        const float r = RandRange(0.50f, 0.84f);
-        const float y = RandRange(-0.64f, 0.50f);
-        AddCloudPt(std::cos(a) * r, y, std::sin(a) * r, (i % 3 == 0) ? 2 : (i & 1),
-                   kFlagTwinkle | kFlagRingB, static_cast<uint8_t>(RandRange(90.0f, 150.0f)));
+        const float r = RandRange(0.50f, 0.86f);
+        const float y = RandRange(-0.66f, 0.52f);
+        AddCloudPt(std::cos(a) * r, y, std::sin(a) * r, (i % 4 == 0) ? 3 : ((i % 3 == 0) ? 2 : (i & 1)),
+                   kFlagTwinkle | kFlagRingB, static_cast<uint8_t>(RandRange(100.0f, 175.0f)));
     }
 }
 
@@ -1808,7 +1884,7 @@ void HoloRenderer::ConfigureWeather(WeatherCondition cond, bool reset_intro) {
             break;
     }
 
-    glow_gain_ = 0.52f + (static_cast<float>(recipe_.glow_intensity) / 100.0f) * 0.78f;
+    glow_gain_ = 0.84f + (static_cast<float>(recipe_.glow_intensity) / 100.0f) * 0.88f;
     blow_timer_ = 0.0f;
     sparkle_wave_ = 0.0f;
     ghost_pop_timer_ = 0.0f;
@@ -1837,7 +1913,7 @@ void HoloRenderer::Configure(const SceneRecipe& recipe) {
     weather_mode_ = false;
     recipe_ = recipe;
     recipe_.Sanitize();
-    glow_gain_ = 0.52f + (static_cast<float>(recipe_.glow_intensity) / 100.0f) * 0.78f;
+    glow_gain_ = 0.84f + (static_cast<float>(recipe_.glow_intensity) / 100.0f) * 0.88f;
     blow_timer_ = 0.0f;
     intro_t_ = 0.0f;
     intro_finale_fired_ = false;
@@ -1864,15 +1940,15 @@ void HoloRenderer::InitAmbientPool() {
         switch (weather_cond_) {
             case WeatherCondition::kRain:         ambient_count_ = 20; break;
             case WeatherCondition::kThunderstorm: ambient_count_ = 22; break;
-            case WeatherCondition::kSnow:         ambient_count_ = 8;  break;
+            case WeatherCondition::kSnow:         ambient_count_ = 15; break;
             case WeatherCondition::kClearNight:   ambient_count_ = 10; break;
             case WeatherCondition::kSunnyDay:     ambient_count_ = 8;  break;
             default:                              ambient_count_ = 9;  break;
         }
     } else if (recipe_.motif_mode == MotifMode::kBuiltinTemplate) {
-        if (recipe_.builtin_template == VisualTemplate::kChristmas) ambient_count_ = 8;
-        else if (recipe_.builtin_template == VisualTemplate::kTermWinterFrost) ambient_count_ = 8;
-        else if (recipe_.builtin_template == VisualTemplate::kTermWinterLantern) ambient_count_ = 7;
+        if (recipe_.builtin_template == VisualTemplate::kChristmas) ambient_count_ = 15;
+        else if (recipe_.builtin_template == VisualTemplate::kTermWinterFrost) ambient_count_ = 15;
+        else if (recipe_.builtin_template == VisualTemplate::kTermWinterLantern) ambient_count_ = 10;
         else if (recipe_.builtin_template == VisualTemplate::kTermSpringRain) ambient_count_ = 16;
         else if (recipe_.builtin_template == VisualTemplate::kTermSummerLotus) ambient_count_ = 14;
         else if (recipe_.builtin_template == VisualTemplate::kMidAutumn) ambient_count_ = 8;
@@ -1880,12 +1956,21 @@ void HoloRenderer::InitAmbientPool() {
     }
     for (int i = 0; i < ambient_count_; ++i) {
         RespawnAmbient(ambient_[i], true);
-        // Evenly stagger Y & alternate left/right obsidian sky lanes for 100% continuous serene snowfall!
+        // Evenly stagger vertical height & balanced natural 3-tier sizes across the full obsidian sky!
         if (ambient_[i].kind == SpriteKind::kSnowflake15 ||
             ambient_[i].kind == SpriteKind::kSnowflake9) {
-            ambient_[i].y = 22.0f + (static_cast<float>(i) + 0.5f) *
-                                        (292.0f / static_cast<float>(ambient_count_));
-            ambient_[i].x = ((i & 1) == 0) ? RandRange(44.0f, 96.0f) : RandRange(264.0f, 316.0f);
+            const int tier = i % 3;  // Balanced mix: 0=far tiny, 1=mid medium, 2=near hero crystal
+            ambient_[i].z = (tier == 0) ? 0.65f : ((tier == 1) ? 0.0f : -0.65f);
+            ambient_[i].scale = (tier == 0) ? RandRange(3.2f, 4.4f)
+                                            : ((tier == 1) ? RandRange(5.2f, 7.2f)
+                                                           : RandRange(8.2f, 10.2f));
+            ambient_[i].vy = (tier == 0) ? RandRange(9.5f, 12.5f)
+                                         : ((tier == 1) ? RandRange(13.5f, 17.5f)
+                                                        : RandRange(18.5f, 23.0f));
+            ambient_[i].y = 18.0f + (static_cast<float>(i) + 0.5f) *
+                                        (308.0f / static_cast<float>(ambient_count_));
+            // Spread naturally across the entire sky width (no stiff side-rail columns!)
+            ambient_[i].x = RandRange(24.0f, 336.0f);
         } else if (ambient_[i].kind == SpriteKind::kPetal11 ||
                    ambient_[i].kind == SpriteKind::kMaple13 ||
                    ambient_[i].kind == SpriteKind::kGinkgo13) {
@@ -1902,6 +1987,9 @@ void HoloRenderer::RespawnAmbient(AmbientItem& it, bool initial_scatter) {
     static constexpr float kDepthLayers[3] = {0.65f, 0.0f, -0.65f};
     const int layer = static_cast<int>(NextRand() % 3u);
     it.z = kDepthLayers[layer];
+    it.scale = (layer == 0) ? RandRange(3.2f, 4.4f)
+                            : ((layer == 1) ? RandRange(5.2f, 7.2f) : RandRange(8.2f, 10.2f));
+    it.spin_speed = RandRange(0.18f, 0.48f) * ((NextRand() & 1) ? 1.0f : -1.0f);
     const float layer_speed = (layer == 0) ? 0.56f : ((layer == 1) ? 1.00f : 1.48f);
     it.life = 0.0f;
     it.max_life = 999.0f;
@@ -1984,13 +2072,12 @@ void HoloRenderer::RespawnAmbient(AmbientItem& it, bool initial_scatter) {
     }
     it.kind = kind;
 
-    // Frame delicate snowflakes strictly inside full-opacity left & right sky lanes (zero edge blink!)
+    // Natural multi-scale snowfall across the full sky with gentle breeze drift!
     if (kind == SpriteKind::kSnowflake15 || kind == SpriteKind::kSnowflake9) {
-        const bool left_side = (NextRand() & 1) != 0;
-        it.x = left_side ? RandRange(44.0f, 96.0f) : RandRange(264.0f, 316.0f);
-        it.y = initial_scatter ? RandRange(28.0f, 304.0f) : 14.0f;
-        it.vx = 0.0f;
-        it.vy = RandRange(13.0f, 16.0f) * layer_speed;
+        it.x = RandRange(24.0f, 336.0f);
+        it.y = initial_scatter ? RandRange(18.0f, 326.0f) : 12.0f;
+        it.vx = RandRange(-2.2f, 2.2f) * layer_speed;
+        it.vy = RandRange(12.5f, 16.0f) * layer_speed;
     } else if (kind == SpriteKind::kPetal11 || kind == SpriteKind::kMaple13 ||
                kind == SpriteKind::kGinkgo13) {
         const bool left_side = (NextRand() & 1) != 0;
@@ -2241,9 +2328,9 @@ void HoloRenderer::RenderBaseRings(float t_sec, int cx, int cy, float gain, floa
     if (ped_ease <= 0.01f) return;
 
     const float base_y = 0.54f;
-    // Triple-ring luxury astrolabe projection pedestal (bold & lush inside 360x360 prism window!)
+    // Triple-ring luxury astrolabe projection pedestal (ultra-fine high-res native 360x360 rings!)
     const float ring_radii[3] = {0.65f * ped_ease, 0.48f * ped_ease, 0.30f * ped_ease};
-    const int ring_dots[3] = {76, 52, 28};
+    const int ring_dots[3] = {104, 72, 40};
     const float ring_speeds[3] = {0.48f, -0.78f, 1.15f};
 
     for (int ri = 0; ri < 3; ++ri) {
@@ -2263,18 +2350,18 @@ void HoloRenderer::RenderBaseRings(float t_sec, int cx, int cy, float gain, floa
             const float comet = w0 * w0 * w0;
             const float wave = (ri == 0) ? (0.45f + 0.85f * comet)
                                          : (0.50f + 0.50f * FastSin(phi * 3.0f + t_sec * 2.1f));
-            // Strong Z-depth attenuation: front hemisphere 1.18x, back hemisphere 0.22x!
+            // Strong Z-depth attenuation: front hemisphere 1.28x, back hemisphere 0.34x (vivid through glass!)
             const float z_norm = std::clamp((0.75f - sz) * (1.0f / 1.50f), 0.0f, 1.0f);
-            const float z_fade = 0.20f + 1.00f * (z_norm * z_norm);
+            const float z_fade = 0.34f + 0.96f * (z_norm * z_norm);
             const float br =
-                gain * ped_ease * wave * z_fade * (ri == 0 ? 0.98f : (ri == 1 ? 0.86f : 0.62f));
+                gain * ped_ease * wave * z_fade * (ri == 0 ? 1.10f : (ri == 1 ? 0.96f : 0.74f));
             const int ix = static_cast<int>(sx + 0.5f), iy = static_cast<int>(sy + 0.5f);
-            if (sz < -0.05f && ((ri == 0 && comet > 0.65f) || (i % 3 == 0))) {
+            if (sz < 0.02f && ((ri == 0 && comet > 0.55f) || (i % 2 == 0))) {
                 AddGlow3(ix, iy, static_cast<int>(cr * br), static_cast<int>(cg * br),
                          static_cast<int>(cb * br));
             } else {
-                AddPixel(ix, iy, static_cast<int>(cr * br), static_cast<int>(cg * br),
-                         static_cast<int>(cb * br));
+                AddDot2x2(ix, iy, static_cast<int>(cr * br), static_cast<int>(cg * br),
+                          static_cast<int>(cb * br));
             }
         }
     }
@@ -2318,8 +2405,8 @@ void HoloRenderer::RenderIntroSpiralRing(float t_sec, int cx, int cy, float gain
     ResolveColor(0, r0, g0, b0);
     ResolveColor(2, r2, g2, b2);
 
-    // Draw a 1.5-turn rising glowing comet ribbon of 40 luminous star beads!
-    constexpr int kRibbonDots = 40;
+    // Draw a 1.5-turn rising glowing comet ribbon of 56 crisp star beads!
+    constexpr int kRibbonDots = 56;
     const float head_ang = intro_t_ * 5.2f;
     for (int i = 0; i < kRibbonDots; ++i) {
         const float frac = static_cast<float>(i) / static_cast<float>(kRibbonDots - 1);
@@ -2360,8 +2447,8 @@ void HoloRenderer::RenderEdges3D(float t_sec, float cosY, float sinY, int cx, in
     const float lotus_br = 1.0f + 0.08f * FastSin(t_sec * 1.5f);
     const float sway_dx = 0.045f * FastSin(t_sec * 3.4f);
 
-    uint8_t pal_r[4], pal_g[4], pal_b[4];
-    for (int s = 0; s < 4; ++s) ResolveColor(static_cast<uint8_t>(s), pal_r[s], pal_g[s], pal_b[s]);
+    uint8_t pal_r[8], pal_g[8], pal_b[8];
+    for (int s = 0; s < 8; ++s) ResolveColor(static_cast<uint8_t>(s), pal_r[s], pal_g[s], pal_b[s]);
 
     for (int i = 0; i < edge_count_; ++i) {
         const Edge3D& e = edges_[i];
@@ -2383,13 +2470,14 @@ void HoloRenderer::RenderEdges3D(float t_sec, float cosY, float sinY, int cx, in
             !Project3D(x1, y1, z1, uc, us, cx, cy, sx1, sy1, sz1)) continue;
         const float z_mid = (sz0 + sz1) * 0.5f;
         const float z_norm = std::clamp((0.68f - z_mid) * (1.0f / 1.36f), 0.0f, 1.0f);
-        // Strong 3D Z-contrast: front edges shine cleanly (1.15x), far rear edges dim to ~24%!
-        const float z_br = 0.24f + 0.92f * (z_norm * z_norm);
+        // Strong 3D Z-contrast: front edges shine vividly (1.28x), far rear edges ~34%!
+        const float z_br = 0.34f + 0.94f * (z_norm * z_norm);
         const float sc = (static_cast<float>(e.weight) * (1.0f / 255.0f)) * z_br * gain *
-                         edge_fade * intro_edge_gain * 0.74f;
-        const uint8_t cs = e.color_slot & 3u;
+                         edge_fade * intro_edge_gain * 0.90f;
+        const uint8_t cs = e.color_slot & 7u;
         DrawGlowLine(sx0, sy0, sx1, sy1, static_cast<int>(pal_r[cs] * sc),
-                     static_cast<int>(pal_g[cs] * sc), static_cast<int>(pal_b[cs] * sc), false);
+                     static_cast<int>(pal_g[cs] * sc), static_cast<int>(pal_b[cs] * sc),
+                     (e.thick != 0 && z_mid < 0.20f));
     }
 }
 
@@ -2406,8 +2494,8 @@ void HoloRenderer::RenderPointCloud(float dt_sec, float t_sec, float cosY, float
     const float intro_u = std::clamp((intro_t_ - 0.25f) / 3.35f, 0.0f, 1.0f);
     const float intro_ease = intro_u * intro_u * (3.0f - 2.0f * intro_u);
 
-    uint8_t pal_r[4], pal_g[4], pal_b[4];
-    for (int s = 0; s < 4; ++s) ResolveColor(static_cast<uint8_t>(s), pal_r[s], pal_g[s], pal_b[s]);
+    uint8_t pal_r[8], pal_g[8], pal_b[8];
+    for (int s = 0; s < 8; ++s) ResolveColor(static_cast<uint8_t>(s), pal_r[s], pal_g[s], pal_b[s]);
     const float wave_y = 0.70f - (1.15f - sparkle_wave_) * 1.40f;
 
     for (int i = 0; i < cloud_count_; ++i) {
@@ -2462,33 +2550,40 @@ void HoloRenderer::RenderPointCloud(float dt_sec, float t_sec, float cosY, float
         float sx, sy, sz;
         if (!Project3D(x, y, z, uc, us, cx, cy, sx, sy, sz)) continue;
 
-        // Dramatic 3D Z-axis brightness & size contrast:
-        // Front hemisphere (sz < 0): 85%-122% radiant bloom + plump 3x3 glow orbs!
-        // Back hemisphere (sz > 0): smoothly attenuated to 20%-30% + crisp small 1x1 specks!
+        // Vivid 3D Z-axis brightness & size contrast engineered for 314 PPI AMOLED + 50:50 glass prism:
+        // - Front bright jewels: blazing 3x3 gem + 4-point diamond star glint!
+        // - Mid/front particles: rich 3x3 glowing fairy-light orbs (100%-145%!)
+        // - Back hemisphere particles: crisp 2x2 luminous micro-jewels (36%-55%) -> NEVER invisible 1px dust!
         const float z_norm = std::clamp((0.65f - sz) * (1.0f / 1.30f), 0.0f, 1.0f);
-        const float z_bright = 0.20f + 1.04f * (z_norm * z_norm);
+        const float z_bright = 0.36f + 1.12f * (z_norm * z_norm);
         float tw = 1.0f;
         if (p.flags & kFlagTwinkle) {
-            tw = 0.64f + 0.36f * FastSin(t_sec * 4.6f + static_cast<float>(p.phase) * 0.0245f);
+            tw = 0.64f + 0.36f * FastSin(t_sec * 4.8f + static_cast<float>(p.phase) * 0.0245f);
         }
         // Subtle living crystalline sheen sweeping smoothly upward across every 3D sculpture
         const float s_band = 0.5f + 0.5f * FastSin(y * 4.2f - t_sec * 1.55f);
-        const float sheen = 1.0f + 0.28f * (s_band * s_band * s_band);
+        const float sheen = 1.0f + 0.32f * (s_band * s_band * s_band);
 
-        float boost = ((p.flags & kFlagBright) ? 1.26f : 0.98f) * sheen * intro_flash;
+        float boost = ((p.flags & kFlagBright) ? 1.44f : 1.18f) * sheen * intro_flash;
         if (sparkle_wave_ > 0.0f) {
             const float dy_w = std::fabs(y - wave_y);
             if (dy_w < 0.18f) boost += (1.0f - dy_w / 0.18f) * 1.4f;
         }
         const float sc = (static_cast<float>(p.weight) * (1.0f / 255.0f)) * z_bright * tw * boost * gain;
-        const uint8_t cs = p.color_slot & 3u;
+        const uint8_t cs = p.color_slot & 7u;
+        const int pr = static_cast<int>(pal_r[cs] * sc);
+        const int pg = static_cast<int>(pal_g[cs] * sc);
+        const int pb = static_cast<int>(pal_b[cs] * sc);
         const int ix = static_cast<int>(sx + 0.5f), iy = static_cast<int>(sy + 0.5f);
-        if ((sz < -0.18f) || ((p.flags & kFlagLarge) && sz < 0.06f)) {
-            AddGlow3(ix, iy, static_cast<int>(pal_r[cs] * sc), static_cast<int>(pal_g[cs] * sc),
-                     static_cast<int>(pal_b[cs] * sc));
+
+        if ((p.flags & (kFlagLarge | kFlagBright)) == (kFlagLarge | kFlagBright) && sz < 0.04f &&
+            tw > 0.76f) {
+            // Front hero jewel / ornament / ribbon glint: blazing 3x3 gem + diamond star spikes!
+            DrawDiamondGlint(ix, iy, pr, pg, pb, (sz < -0.22f) ? 4 : 3);
+        } else if ((sz < 0.04f) || ((p.flags & kFlagLarge) && sz < 0.24f)) {
+            AddGlow3(ix, iy, pr, pg, pb);
         } else {
-            AddPixel(ix, iy, static_cast<int>(pal_r[cs] * sc), static_cast<int>(pal_g[cs] * sc),
-                     static_cast<int>(pal_b[cs] * sc));
+            AddDot2x2(ix, iy, pr, pg, pb);
         }
     }
 }
@@ -2497,20 +2592,21 @@ void HoloRenderer::RenderDoodleMotif(float t_sec, int cx, int cy, float gain) {
     const int cnt = std::min<int>(recipe_.doodle_count, SceneRecipe::kMaxDoodlePoints);
     if (cnt <= 0) {
         uint8_t r, g, b; ResolveColor(0, r, g, b);
-        DrawSprite(cx, cy - 6, kSpriteStar13, 13, 13, r, g, b, gain * 1.3f);
+        DrawHiStarburst(static_cast<float>(cx), static_cast<float>(cy - 12), 24.0f, r, g, b,
+                        gain * 1.3f);
         return;
     }
-    const float fy = FastSin(t_sec * 2.0f) * 2.5f, sx = FastCos(t_sec * 1.3f) * 2.0f;
+    const float fy = FastSin(t_sec * 2.0f) * 5.0f, sx = FastCos(t_sec * 1.3f) * 4.0f;
     float px = 0.0f, py = 0.0f;
     bool has = false;
     for (int i = 0; i < cnt; ++i) {
         const DoodlePoint& dp = recipe_.doodle_points[i];
-        const float x = static_cast<float>(cx - 76) + (static_cast<float>(dp.x) * 152.0f / 255.0f) + sx;
-        const float y = static_cast<float>(cy - 78) + (static_cast<float>(dp.y) * 152.0f / 255.0f) + fy;
+        const float x = static_cast<float>(cx - 144) + (static_cast<float>(dp.x) * 288.0f / 255.0f) + sx;
+        const float y = static_cast<float>(cy - 148) + (static_cast<float>(dp.y) * 288.0f / 255.0f) + fy;
         uint8_t r, g, b;
         UnpackRgb(recipe_.doodle_palette[dp.color_idx % SceneRecipe::kDoodlePaletteSize], r, g, b);
         if ((dp.flags & 1u) != 0 || !has) {
-            AddGlow3(static_cast<int>(x), static_cast<int>(y), static_cast<int>(r * gain),
+            AddGlow5(static_cast<int>(x), static_cast<int>(y), static_cast<int>(r * gain),
                      static_cast<int>(g * gain), static_cast<int>(b * gain));
         } else {
             DrawGlowLine(px, py, x, y, static_cast<int>(r * gain), static_cast<int>(g * gain),
@@ -2523,7 +2619,8 @@ void HoloRenderer::RenderDoodleMotif(float t_sec, int cx, int cy, float gain) {
 void HoloRenderer::RenderPixelArtMotif(float t_sec, int cx, int cy, float gain) {
     if (!recipe_.has_pixel_art) {
         uint8_t r, g, b; ResolveColor(0, r, g, b);
-        DrawSprite(cx, cy - 6, kSpriteStar13, 13, 13, r, g, b, gain * 1.3f);
+        DrawHiStarburst(static_cast<float>(cx), static_cast<float>(cy - 12), 24.0f, r, g, b,
+                        gain * 1.3f);
         return;
     }
     const float sw = FastSin(t_sec * 1.15f) * 0.26f;
@@ -2538,25 +2635,25 @@ void HoloRenderer::RenderPixelArtMotif(float t_sec, int cx, int cy, float gain) 
             if (!Project3D((static_cast<float>(px) - 15.5f) * (1.22f / 32.0f),
                            (static_cast<float>(py) - 15.5f) * (1.22f / 32.0f) - 0.08f, 0.0f, cosY,
                            sinY, cx, cy, sx, sy, sz)) continue;
-            AddGlow3(static_cast<int>(sx + 0.5f), static_cast<int>(sy + 0.5f),
+            AddGlow5(static_cast<int>(sx + 0.5f), static_cast<int>(sy + 0.5f),
                      static_cast<int>(r * gain), static_cast<int>(g * gain),
                      static_cast<int>(b * gain));
         }
     }
 }
 
-// Pass 2 Hero Overlays — rendered razor-sharp directly on 360x360 output buffer!
+// Native 360x360 Hero Overlays: faceted 5-point gold star for Christmas & orbiting ghosts for Halloween!
 void HoloRenderer::RenderHeroOverlays(float t_sec, float /*cosY*/, float /*sinY*/, int cx, int cy,
                                       float gain, int64_t /*now_ms*/) {
     if (weather_mode_) return;
     if (recipe_.motif_mode != MotifMode::kBuiltinTemplate) return;
     if (recipe_.builtin_template == VisualTemplate::kChristmas) {
-        // Bethlehem faceted apex star blooms into full glory as ascending spiral reaches the crown!
+        // Faceted 5-pointed radiant golden star crowns the tree as the ascending spiral arrives!
         const float crown_u = std::clamp((intro_t_ - 3.05f) / 0.85f, 0.0f, 1.0f);
         if (crown_u <= 0.01f) return;
         float sx, sy, sz;
         if (Project3D(0.0f, -0.74f, 0.0f, 1.0f, 0.0f, cx, cy, sx, sy, sz)) {
-            DrawHiApexStar(sx * 2.0f, sy * 2.0f, t_sec, gain * crown_u * 1.15f);
+            DrawFivePointGoldStar(sx, sy, 18.5f, t_sec, gain * crown_u * 1.15f);
         }
     } else if (recipe_.builtin_template == VisualTemplate::kHalloween) {
         const float ghost_u = std::clamp((intro_t_ - 2.2f) / 1.2f, 0.0f, 1.0f);
@@ -2568,8 +2665,8 @@ void HoloRenderer::RenderHeroOverlays(float t_sec, float /*cosY*/, float /*sinY*
             const float gy = -0.22f + FastCos(t_sec * 2.0f + i * 2.0f) * 0.14f;
             float sx, sy, sz;
             if (Project3D(gx, gy, 0.15f, 1.0f, 0.0f, cx, cy, sx, sy, sz)) {
-                DrawHiSprite2x(static_cast<int>(sx * 2.0f), static_cast<int>(sy * 2.0f),
-                               kSpriteGhost15, 15, 15, gr, gg, gb, gain * ghost_u * 0.92f);
+                DrawHiSprite2x(static_cast<int>(sx), static_cast<int>(sy), kSpriteGhost15, 15, 15,
+                               gr, gg, gb, gain * ghost_u * 0.92f);
             }
         }
     }
@@ -2611,17 +2708,22 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
             if (it.x < 18.0f || it.x > kSize - 18.0f) it.vx = -it.vx;
             if (it.y < 24.0f || it.y > kSize - 28.0f) it.vy = -it.vy;
         } else if (it.kind == SpriteKind::kSnowflake15 || it.kind == SpriteKind::kSnowflake9) {
-            // Silky uninterrupted vertical glide strictly inside visible safe margins (NEVER blinks/jumps!)
-            const float sway = FastSin(t_sec * 0.70f + it.phase) * (storm ? 16.0f : 1.2f);
+            // Natural organic fluttering drift across the sky with 2-harmonic winter breeze!
+            const float breeze_mul = (it.z > 0.30f) ? 0.55f : ((it.z < -0.30f) ? 1.25f : 0.90f);
+            const float sway =
+                (FastSin(t_sec * 0.75f + it.phase) * (storm ? 22.0f : 7.5f) +
+                 FastSin(t_sec * 1.65f + it.phase * 2.1f) * (storm ? 8.0f : 3.2f)) *
+                breeze_mul;
             it.x += (it.vx + sway) * dt_sec;
             it.y += it.vy * dt_sec * (storm ? 2.0f : 1.0f);
-            if (it.x < 38.0f) it.x = 38.0f;
-            if (it.x > 322.0f) it.x = 322.0f;
-            if (it.y > 326.0f) {
+            if (it.x < 16.0f) it.x = 344.0f;
+            else if (it.x > 344.0f) it.x = 16.0f;
+            if (it.y > 340.0f) {
                 if (i < ambient_count_) {
-                    // Wrap seamlessly back to top in same side lane — 100% continuous!
-                    it.x = ((i & 1) == 0) ? RandRange(44.0f, 96.0f) : RandRange(264.0f, 316.0f);
-                    it.y = 14.0f;
+                    // Seamless continuous wrap to top with fresh horizontal position (zero pop-in!)
+                    it.x = RandRange(24.0f, 336.0f);
+                    it.y = 12.0f;
+                    it.phase = RandRange(0.0f, kTwoPi);
                 } else {
                     it.active = 0;
                     continue;
@@ -2659,13 +2761,14 @@ void HoloRenderer::UpdateAndRenderAmbient(float dt_sec, float t_sec, float gain,
 
         switch (it.kind) {
             case SpriteKind::kSnowflake15:
-                DrawHiCrystalSnowflake(it.x, it.y, 8.6f * depth_sz, t_sec * 0.22f + it.phase, r, g,
-                                       b, alpha);
+            case SpriteKind::kSnowflake9: {
+                const float rad = (it.scale > 1.0f) ? it.scale : (6.0f * depth_sz);
+                const float spin = t_sec * it.spin_speed + it.phase;
+                const float tilt_x = FastSin(t_sec * 0.55f + it.phase * 1.7f) * 0.92f;
+                const float tilt_y = FastCos(t_sec * 0.42f + it.phase * 2.3f) * 0.72f;
+                DrawHiCrystalSnowflake(it.x, it.y, rad, spin, tilt_x, tilt_y, r, g, b, alpha);
                 break;
-            case SpriteKind::kSnowflake9:
-                DrawHiCrystalSnowflake(it.x, it.y, 6.4f * depth_sz, -t_sec * 0.18f + it.phase, r, g,
-                                       b, alpha * 0.92f);
-                break;
+            }
             case SpriteKind::kPetal11:
                 DrawHiSprite2x(ix, iy, kSpritePetal11, 11, 11, r, g, b, alpha * 0.92f); break;
             case SpriteKind::kMaple13:
@@ -2900,11 +3003,11 @@ void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int bu
     for (int i = 0; i < kMaxBursts && !any_burst; ++i)
         if (bursts_[i].active) any_burst = true;
 
-    // ---- Pass 1: Lush 180x180 Glowing 3D Point Cloud + Triple-Ring Pedestal + Intro Spiral ----
+    // ---- Unified Native 360x360 HD Render Pipeline (Zero Block Upscaling, 4x Sharper!) ----
     DecayFrameBuffer(any_burst);
 
-    const int cx = (kCloudSize / 2) + (burn_dx / 2);
-    const int cy = (kCloudSize / 2) + 1 + (burn_dy / 2);
+    const int cx = (kSize / 2) + burn_dx;
+    const int cy = (kSize / 2) + 2 + burn_dy;
 
     RenderBaseRings(t_sec, cx, cy, total_gain, intro_u);
     if (!weather_mode_ && recipe_.motif_mode == MotifMode::kNeonDoodle) {
@@ -2917,10 +3020,6 @@ void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int bu
         RenderIntroSpiralRing(t_sec, cx, cy, total_gain);
     }
 
-    // ---- Ultra-fast integer 2x upscale (180x180 -> 360x360, ~2ms, zero LVGL scaling!) ----
-    UpscaleCloud2xToOutput();
-
-    // ---- Pass 2: Razor-Sharp 360x360 High-Res Snowflakes, Giant Fireworks & Apex Star ----
     RenderHeroOverlays(t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
     UpdateAndRenderAmbient(dt, t_sec, total_gain, now_ms);
     UpdateAndRenderFireworks(dt, total_gain);

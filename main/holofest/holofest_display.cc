@@ -13,20 +13,29 @@ namespace {
 constexpr const char* kTag = "HoloFestDisplay";
 }  // namespace
 
-void HoloFestDisplay::Bind(Display* display, Backlight* backlight, MirrorApplyFn mirror_apply_fn) {
+void HoloFestDisplay::Bind(Display* display, Backlight* backlight,
+                           TransformApplyFn transform_apply_fn) {
     display_ = display;
     backlight_ = backlight;
-    mirror_apply_fn_ = std::move(mirror_apply_fn);
+    transform_apply_fn_ = std::move(transform_apply_fn);
+}
+
+void HoloFestDisplay::SetDisplayTransform(int rotation_deg, bool mirror_x, bool mirror_y) {
+    if (rotation_deg != 0 && rotation_deg != 90 && rotation_deg != 180 && rotation_deg != 270) {
+        rotation_deg = 0;
+    }
+    rotation_deg_ = rotation_deg;
+    mirror_x_ = mirror_x;
+    mirror_y_ = mirror_y;
+    if (transform_apply_fn_) {
+        transform_apply_fn_(rotation_deg_, mirror_x_, mirror_y_);
+    }
+    ESP_LOGI(kTag, "SetDisplayTransform: rot=%d mirror_x=%d mirror_y=%d", rotation_deg_,
+             mirror_x_ ? 1 : 0, mirror_y_ ? 1 : 0);
 }
 
 void HoloFestDisplay::SetPrismMirror(bool mirror_x, bool mirror_y) {
-    mirror_x_ = mirror_x;
-    mirror_y_ = mirror_y;
-    if (mirror_apply_fn_) {
-        mirror_apply_fn_(mirror_x_, mirror_y_);
-    }
-    ESP_LOGI(kTag, "SetPrismMirror: mirror_x=%d mirror_y=%d", mirror_x_ ? 1 : 0,
-             mirror_y_ ? 1 : 0);
+    SetDisplayTransform(rotation_deg_, mirror_x, mirror_y);
 }
 
 void HoloFestDisplay::SetBrightness(uint8_t brightness_percent) {

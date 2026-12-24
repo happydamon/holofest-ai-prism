@@ -13,14 +13,16 @@ namespace holofest {
 // AMOLED brightness (10..100%), and gentle AMOLED burn-in protection shift (2-4px every few mins).
 class HoloFestDisplay {
 public:
-    using MirrorApplyFn = std::function<void(bool mirror_x, bool mirror_y)>;
+    using TransformApplyFn = std::function<void(int rotation_deg, bool mirror_x, bool mirror_y)>;
 
-    void Bind(Display* display, Backlight* backlight, MirrorApplyFn mirror_apply_fn);
+    void Bind(Display* display, Backlight* backlight, TransformApplyFn transform_apply_fn);
 
+    void SetDisplayTransform(int rotation_deg, bool mirror_x, bool mirror_y);
     void SetPrismMirror(bool mirror_x, bool mirror_y);
     void SetBrightness(uint8_t brightness_percent);
     void SetBurnInProtection(bool enable);
 
+    int rotation_deg() const { return rotation_deg_; }
     bool mirror_x() const { return mirror_x_; }
     bool mirror_y() const { return mirror_y_; }
     uint8_t brightness() const { return brightness_; }
@@ -33,10 +35,11 @@ public:
 private:
     Display* display_ = nullptr;
     Backlight* backlight_ = nullptr;
-    MirrorApplyFn mirror_apply_fn_;
+    TransformApplyFn transform_apply_fn_;
+    int rotation_deg_ = 0;
     bool mirror_x_ = false;
     bool mirror_y_ = false;
-    uint8_t brightness_ = 80;
+    uint8_t brightness_ = 50;
     bool burn_in_protect_ = true;
 };
 

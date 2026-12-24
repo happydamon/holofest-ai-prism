@@ -310,6 +310,7 @@ esp_err_t WebConfigServer::HandlePostDisplay(httpd_req_t* req) {
         return ESP_FAIL;
     }
     auto cur = HoloFestManager::GetInstance().GetSettings();
+    const cJSON* sr = cJSON_GetObjectItemCaseSensitive(root, "screen_rotation");
     const cJSON* mx = cJSON_GetObjectItemCaseSensitive(root, "mirror_x");
     const cJSON* my = cJSON_GetObjectItemCaseSensitive(root, "mirror_y");
     const cJSON* bri = cJSON_GetObjectItemCaseSensitive(root, "brightness");
@@ -318,6 +319,7 @@ esp_err_t WebConfigServer::HandlePostDisplay(httpd_req_t* req) {
     const cJSON* hm = cJSON_GetObjectItemCaseSensitive(root, "hud_mode");
     const cJSON* hh = cJSON_GetObjectItemCaseSensitive(root, "hud_auto_hide");
 
+    const int screen_rot = cJSON_IsNumber(sr) ? sr->valueint : cur.screen_rotation;
     const bool mirror_x = cJSON_IsBool(mx) ? cJSON_IsTrue(mx) : cur.mirror_x;
     const bool mirror_y = cJSON_IsBool(my) ? cJSON_IsTrue(my) : cur.mirror_y;
     const uint8_t brightness =
@@ -333,7 +335,7 @@ esp_err_t WebConfigServer::HandlePostDisplay(httpd_req_t* req) {
     cJSON_Delete(root);
 
     HoloFestManager::GetInstance().ApplyDisplaySettings(mirror_x, mirror_y, brightness, burn_in,
-                                                        stage_active, hud_mode);
+                                                        stage_active, hud_mode, screen_rot);
     return SendJsonOk(req, "{\"ok\":true}");
 }
 

@@ -9,6 +9,7 @@ namespace holofest {
 
 struct HoloFestSettings {
     // Optical & display
+    int screen_rotation = 0;       // 0 (上按钮下Type-C, default) | 90 | 180 | 270
     bool mirror_x = false;
     bool mirror_y = false;
     uint8_t brightness = 50;       // 10..100 (default ~50% minimizes glass prism ghosting)
@@ -51,7 +52,8 @@ public:
     // Convenience partial updaters (thread-safe + NVS persist)
     HoloFestSettings UpdateDisplay(bool mirror_x, bool mirror_y, uint8_t brightness,
                                    bool burn_in_protect, bool stage_active,
-                                   const std::string& hud_mode = "always");
+                                   const std::string& hud_mode = "always",
+                                   int screen_rotation = -1);
     HoloFestSettings UpdateMirror(bool mirror_x, bool mirror_y);
     HoloFestSettings UpdateStageActive(bool stage_active);
     HoloFestSettings UpdateThemeMode(const std::string& theme_mode);

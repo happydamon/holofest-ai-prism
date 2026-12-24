@@ -138,6 +138,7 @@ textarea{width:100%;min-height:84px;resize:vertical;font-family:ui-monospace,Con
 
     <div class="card">
       <h2>光学调试与显示控制 <span>硬件零损耗镜像</span></h2>
+      <div class="row"><div><label>屏幕方向 (硬件旋转)</label><div class="hint">默认 0°（上按钮下Type-C），可按桌搭走线四向切换</div></div><select id="scrRot" onchange="saveDisplay()" style="width:162px"><option value="0">0° 上按钮 · 下Type-C</option><option value="180">180° 上Type-C · 下按钮</option><option value="90">90° 上卡槽 · 下喇叭</option><option value="270">270° 上喇叭 · 下卡槽</option></select></div>
       <div class="row"><div><label>X 轴镜像 (Mirror X)</label><div class="hint">棱镜水平翻转校正</div></div><input type="checkbox" id="mirrorX" onchange="saveDisplay()"></div>
       <div class="row"><div><label>Y 轴镜像 (Mirror Y)</label><div class="hint">棱镜垂直翻转校正</div></div><input type="checkbox" id="mirrorY" onchange="saveDisplay()"></div>
       <div class="row"><div><label>AMOLED 亮度 (<span id="briVal">50</span>%)</label><div class="hint">棱镜防重影推荐 45%-55%，可自由调节</div></div><input type="range" id="brightness" min="10" max="100" value="50" oninput="briVal.textContent=this.value" onchange="saveDisplay()"></div>
@@ -397,6 +398,7 @@ async function refresh(){
     document.getElementById('nextFest').textContent=d.next_days>=0?(d.next_festival+' · 还有 '+d.next_days+' 天'):'等待校时';
     document.getElementById('freeSram').textContent=fmtKB(d.free_sram);
     document.getElementById('freePsram').textContent=fmtKB(d.free_psram);
+    if(document.activeElement!==document.getElementById('scrRot'))document.getElementById('scrRot').value=String(d.screen_rotation??0);
     document.getElementById('mirrorX').checked=!!d.mirror_x;
     document.getElementById('mirrorY').checked=!!d.mirror_y;
     document.getElementById('brightness').value=d.brightness;
@@ -451,7 +453,7 @@ async function saveWeatherCity(){
 }
 async function refreshWeatherNow(){await api('/api/weather/config',{refresh:true});toast('已触发实时天气刷新');setTimeout(refresh,1500);}
 async function previewWx(c){await api('/api/weather/preview',{condition:c});toast(c==='live'?'已恢复实时天气':'已预览天气特效');refresh();}
-async function saveDisplay(){await api('/api/display',{mirror_x:mirrorX.checked,mirror_y:mirrorY.checked,brightness:+brightness.value,burn_in_protect:burnIn.checked,stage_active:!!state.stage_active,hud_mode:hudMode.value});toast('光学参数已保存');}
+async function saveDisplay(){await api('/api/display',{screen_rotation:+scrRot.value||0,mirror_x:mirrorX.checked,mirror_y:mirrorY.checked,brightness:+brightness.value,burn_in_protect:burnIn.checked,stage_active:!!state.stage_active,hud_mode:hudMode.value});toast('光学与方向参数已保存');}
 async function toggleStage(){state.stage_active=!state.stage_active;await saveDisplay();refresh();}
 async function saveSensors(){await api('/api/sensors',{tap_enabled:tapOn.checked,tap_sensitivity:+tapSens.value,blow_enabled:blowOn.checked,blow_sensitivity:+blowSens.value});toast('交互参数已保存');}
 async function saveCustomDay(){await api('/api/custom_day',{enabled:cdayOn.checked,month:+cdayMon.value||1,day:+cdayDay.value||1,name:cdayName.value.trim()||'纪念日'});toast('纪念日已写入 NVS');refresh();}

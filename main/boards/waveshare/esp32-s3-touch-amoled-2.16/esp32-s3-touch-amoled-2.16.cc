@@ -116,15 +116,38 @@ public:
 
     void SetTouchHandle(esp_lcd_touch_handle_t touch_handle) { touch_handle_ = touch_handle; }
 
-    // Hardware zero-CPU optical mirror via CO5300 MADCTL + CST9217/CST9220 touch sync.
-    void SetPrismMirror(bool mirror_x, bool mirror_y) {
+    // Hardware zero-CPU rotation (0/90/180/270) + beam-splitter mirror via CO5300 MADCTL & CST9217 sync.
+    // Verified against esp_lvgl_port_disp.c & Waveshare factory MADCTL=0xA0 (MV=1,MX=0,MY=1):
+    //   Native panel & touch axes (MADCTL=0x00): u=0(Buttons)->479(Type-C), v=0(Speaker)->479(TF).
+    //   Default 0 deg = Buttons on TOP, Type-C on BOTTOM, TF slot on LEFT, Speaker on RIGHT.
+    //   Because CO5300 MADCTL and esp_lcd_touch apply mirror_x(u), mirror_y(v), then swap_xy,
+    //   touch always uses the exact same (swap, mx, my) flags as the CO5300 panel!
+    void SetPrismTransform(int rotation_deg, bool mirror_x, bool mirror_y) {
         DisplayLockGuard lock(this);
+        bool swap = true, mx = false, my = true;
+        switch (rotation_deg) {
+            case 90:   // Top=TF slot, Bottom=Speaker, Left=Type-C, Right=Buttons
+                swap = false; mx = !mirror_x; my = !mirror_y;
+                break;
+            case 180:  // Top=Type-C, Bottom=Buttons, Left=Speaker, Right=TF slot
+                swap = true;  mx = !mirror_y; my = mirror_x;
+                break;
+            case 270:  // Top=Speaker, Bottom=TF slot, Left=Buttons, Right=Type-C (legacy MADCTL=0x00)
+                swap = false; mx = mirror_x;  my = mirror_y;
+                break;
+            case 0:    // Top=Buttons, Bottom=Type-C, Left=TF slot, Right=Speaker (NEW DEFAULT 0xA0!)
+            default:
+                swap = true;  mx = mirror_y;  my = !mirror_x;
+                break;
+        }
         if (panel_ != nullptr) {
-            esp_lcd_panel_mirror(panel_, mirror_x, mirror_y);
+            esp_lcd_panel_swap_xy(panel_, swap);
+            esp_lcd_panel_mirror(panel_, mx, my);
         }
         if (touch_handle_ != nullptr) {
-            esp_lcd_touch_set_mirror_x(touch_handle_, mirror_x);
-            esp_lcd_touch_set_mirror_y(touch_handle_, mirror_y);
+            esp_lcd_touch_set_swap_xy(touch_handle_, swap);
+            esp_lcd_touch_set_mirror_x(touch_handle_, mx);
+            esp_lcd_touch_set_mirror_y(touch_handle_, my);
         }
         if (lv_screen_active() != nullptr) {
             lv_obj_invalidate(lv_screen_active());
@@ -344,10 +367,13 @@ private:
         esp_lcd_panel_reset(panel);
         esp_lcd_panel_init(panel);
         esp_lcd_panel_invert_color(panel, false);
-        esp_lcd_panel_mirror(panel, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y);
+        // Default ergonomic orientation: Buttons on TOP, Type-C on BOTTOM (MADCTL=0xA0: MV=1, MX=0, MY=1).
+        esp_lcd_panel_swap_xy(panel, true);
+        esp_lcd_panel_mirror(panel, false, true);
         esp_lcd_panel_disp_on_off(panel, true);
         display_ = new CustomLcdDisplay(panel_io, panel,
-                                        DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+                                        DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y,
+                                        /*mirror_x=*/false, /*mirror_y=*/true, /*swap_xy=*/true);
         backlight_ = new CustomBacklight(panel_io);
         backlight_->RestoreBrightness();
     }
@@ -364,9 +390,9 @@ private:
                 .interrupt = 0,
             },
             .flags = {
-                .swap_xy = 0,
+                .swap_xy = 1,
                 .mirror_x = 0,
-                .mirror_y = 0,
+                .mirror_y = 1,
             },
         };
         esp_lcd_panel_io_handle_t tp_io_handle = NULL;
@@ -412,9 +438,9 @@ public:
         InitializeTouch();
         holofest::HoloFestManager::GetInstance().InitializeHardware(
             i2c_bus_, display_, backlight_,
-            [this](bool mx, bool my) {
+            [this](int rot, bool mx, bool my) {
                 if (display_ != nullptr) {
-                    display_->SetPrismMirror(mx, my);
+                    display_->SetPrismTransform(rot, mx, my);
                 }
             });
         InitializeButtons();

@@ -10,6 +10,7 @@ namespace holofest {
 namespace {
 constexpr const char* kTag = "HoloFestConfig";
 
+constexpr const char* kKeyScreenRot = "scr_rot";
 constexpr const char* kKeyMirrorX = "mirror_x";
 constexpr const char* kKeyMirrorY = "mirror_y";
 constexpr const char* kKeyBrightness = "brightness";
@@ -34,6 +35,10 @@ constexpr const char* kKeyWxManual = "wx_manual";
 }  // namespace
 
 void HoloFestConfig::Sanitize(HoloFestSettings& s) {
+    if (s.screen_rotation != 0 && s.screen_rotation != 90 && s.screen_rotation != 180 &&
+        s.screen_rotation != 270) {
+        s.screen_rotation = 0;
+    }
     s.brightness = static_cast<uint8_t>(std::clamp<int>(s.brightness, 10, 100));
     s.tap_sensitivity = std::clamp(s.tap_sensitivity, 1, 10);
     s.blow_sensitivity = std::clamp(s.blow_sensitivity, 1, 10);
@@ -68,6 +73,7 @@ void HoloFestConfig::Load() {
     std::lock_guard<std::mutex> lock(mutex_);
     Settings nvs(kNamespace, false);
     HoloFestSettings s;
+    s.screen_rotation = nvs.GetInt(kKeyScreenRot, 0);
     s.mirror_x = nvs.GetBool(kKeyMirrorX, false);
     s.mirror_y = nvs.GetBool(kKeyMirrorY, false);
     s.brightness = static_cast<uint8_t>(nvs.GetInt(kKeyBrightness, 50));
@@ -99,6 +105,7 @@ void HoloFestConfig::Load() {
 
 void HoloFestConfig::PersistLocked(const HoloFestSettings& s) {
     Settings nvs(kNamespace, true);
+    nvs.SetInt(kKeyScreenRot, s.screen_rotation);
     nvs.SetBool(kKeyMirrorX, s.mirror_x);
     nvs.SetBool(kKeyMirrorY, s.mirror_y);
     nvs.SetInt(kKeyBrightness, s.brightness);
@@ -136,8 +143,11 @@ HoloFestSettings HoloFestConfig::Get() const {
 
 HoloFestSettings HoloFestConfig::UpdateDisplay(bool mirror_x, bool mirror_y, uint8_t brightness,
                                                bool burn_in_protect, bool stage_active,
-                                               const std::string& hud_mode) {
+                                               const std::string& hud_mode, int screen_rotation) {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (screen_rotation >= 0) {
+        settings_.screen_rotation = screen_rotation;
+    }
     settings_.mirror_x = mirror_x;
     settings_.mirror_y = mirror_y;
     settings_.brightness = brightness;
@@ -146,6 +156,7 @@ HoloFestSettings HoloFestConfig::UpdateDisplay(bool mirror_x, bool mirror_y, uin
     settings_.hud_mode = hud_mode;
     Sanitize(settings_);
     Settings nvs(kNamespace, true);
+    nvs.SetInt(kKeyScreenRot, settings_.screen_rotation);
     nvs.SetBool(kKeyMirrorX, settings_.mirror_x);
     nvs.SetBool(kKeyMirrorY, settings_.mirror_y);
     nvs.SetInt(kKeyBrightness, settings_.brightness);
