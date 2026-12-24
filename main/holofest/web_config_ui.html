@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>浮光节令 · HoloFest 3D Studio</title>
+<style>
+:root{--bg:#04070f;--card:#0b1222;--border:#1b2a47;--cyan:#22d3ee;--emerald:#10e8b8;--indigo:#818cf8;--pink:#f472b6;--gold:#ffbd4a;--red:#ff2442;--text:#e6f1ff;--muted:#7e93b8}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:radial-gradient(circle at top,#0e1b34 0%,var(--bg) 56%);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh;padding:12px 12px 44px}
+.wrap{max-width:740px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding:12px 14px;background:rgba(11,18,34,.92);border:1px solid var(--border);border-radius:16px;box-shadow:0 0 26px rgba(34,211,238,.12)}
+.brand h1{font-size:19px;letter-spacing:.8px;background:linear-gradient(90deg,var(--emerald),var(--cyan),var(--indigo));-webkit-background-clip:text;color:transparent}
+.brand small{font-size:11px;color:var(--muted);display:block;margin-top:2px}
+.badge{font-size:12px;padding:5px 10px;border-radius:999px;background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.42);color:var(--cyan);white-space:nowrap}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;background:var(--card);padding:5px;border-radius:14px;border:1px solid var(--border)}
+.tab-btn{padding:10px;border:none;border-radius:10px;background:transparent;color:var(--muted);font-weight:600;font-size:14px;cursor:pointer;transition:.18s}
+.tab-btn.active{background:linear-gradient(135deg,rgba(16,232,184,.2),rgba(34,211,238,.22));color:#fff;box-shadow:0 0 14px rgba(34,211,238,.2);border:1px solid rgba(34,211,238,.45)}
+.pane{display:none}.pane.active{display:block}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+.stat .k{font-size:11px;color:var(--muted)}.stat .v{font-size:13px;font-weight:600;color:var(--cyan);margin-top:3px;word-break:break-all}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;font-weight:600;margin-bottom:10px;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card h2 span{font-size:11px;color:var(--muted);font-weight:400}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.grid-sm{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button{cursor:pointer;font:inherit;border-radius:10px;border:1px solid var(--border);background:#111c33;color:var(--text);padding:8px;font-size:13px;transition:.15s}
+button:active{transform:scale(.96)}
+button.active{background:linear-gradient(135deg,rgba(34,211,238,.22),rgba(129,140,248,.22));border-color:var(--cyan);color:#fff;box-shadow:0 0 12px rgba(34,211,238,.25)}
+button.fx{background:linear-gradient(135deg,#141d34,#1a1432);border-color:#2a3960}
+button.primary{background:linear-gradient(90deg,var(--emerald),var(--cyan),var(--indigo));border:none;color:#04070f;font-weight:700;padding:10px 14px}
+button.gold{background:linear-gradient(90deg,var(--red),var(--gold));border:none;color:#04070f;font-weight:700;padding:10px 14px}
+.subhead{font-size:12px;color:var(--muted);margin:10px 0 6px}
+.row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05);gap:10px;flex-wrap:wrap}
+.row:last-child{border-bottom:none}
+.row label{font-size:13px;color:var(--text)}.row .hint{font-size:11px;color:var(--muted)}
+input[type=checkbox]{width:19px;height:19px;accent-color:var(--cyan)}
+input[type=range]{width:140px;accent-color:var(--cyan)}
+input[type=color]{width:38px;height:28px;border:1px solid var(--border);border-radius:6px;background:transparent;cursor:pointer}
+input[type=number],input[type=text],select,textarea{background:#081020;border:1px solid var(--border);color:#fff;border-radius:8px;padding:7px 10px;font-size:13px;font-family:inherit}
+textarea{width:100%;min-height:84px;resize:vertical;font-family:ui-monospace,Consolas,monospace;font-size:11px}
+.num-pair{display:flex;gap:6px;align-items:center}.num-pair input{width:60px;text-align:center}
+.stage-wrap{display:flex;flex-direction:column;align-items:center;gap:10px}
+.prism-box{position:relative;width:100%;max-width:340px;aspect-ratio:1/1;background:#000;border-radius:36px;border:2px solid #20365e;box-shadow:0 0 36px rgba(34,211,238,.2),inset 0 0 18px rgba(0,0,0,.95);overflow:hidden}
+#studioCanvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.swatch{width:24px;height:24px;border-radius:999px;border:2px solid transparent;cursor:pointer}
+.swatch.active{border-color:#fff;box-shadow:0 0 8px #fff}
+.pal-card{display:flex;align-items:center;gap:6px;padding:7px 9px;font-size:12px;justify-content:center}
+.pal-dots{display:inline-flex;gap:3px}.pal-dots i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.mode-box{display:none}.mode-box.active{display:block}
+.toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:rgba(34,211,238,.22);backdrop-filter:blur(8px);border:1px solid var(--cyan);color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:99}
+.toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>浮光节令 · HoloFest 3D</h1>
+      <small>3D 全息粒子点云引擎 · 40mm 分光棱镜 &amp; 浮光工坊 Studio</small>
+    </div>
+    <div class="badge" id="curTheme">加载中...</div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab-btn active" id="tabBtnCtrl" onclick="switchTab('ctrl')">🎛️ 控制台</button>
+    <button class="tab-btn" id="tabBtnStudio" onclick="switchTab('studio')">✨ 3D 工坊 DIY</button>
+  </div>
+
+  <!-- ================= TAB 1: CONSOLE ================= -->
+  <div class="pane active" id="paneCtrl">
+    <div class="stats">
+      <div class="stat"><div class="k">设备地址 / mDNS</div><div class="v" id="netAddr">--</div></div>
+      <div class="stat"><div class="k">下一个重点节日</div><div class="v" id="nextFest">--</div></div>
+      <div class="stat"><div class="k">剩余内部 SRAM</div><div class="v" id="freeSram">--</div></div>
+      <div class="stat"><div class="k">剩余 PSRAM</div><div class="v" id="freePsram">--</div></div>
+    </div>
+
+    <div class="card">
+      <h2>🌤️ 实时全息天气与显示模式 <span id="wxLiveBadge">Open-Meteo 免 Key</span></h2>
+      <div class="row">
+        <div>
+          <label id="wxSummary">城市天气加载中...</label>
+          <div class="hint" id="wxSubHint">上下滑屏可在「天气」与「节气节日」间即时切换</div>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button onclick="switchView('toggle')" id="btnSwitchView">切换到天气</button>
+          <button class="fx" onclick="refreshWeatherNow()">🔄 刷新</button>
+        </div>
+      </div>
+      <div class="subhead">显示模式（断电记忆）</div>
+      <div class="grid-3" style="margin-bottom:8px">
+        <button id="dmFestival" onclick="setDispMode('festival')">🎋 节气节日</button>
+        <button id="dmWeather" onclick="setDispMode('weather')">🌤️ 仅天气</button>
+        <button id="dmAlternate" onclick="setDispMode('alternate')">🔁 交替轮播</button>
+      </div>
+      <div class="row">
+        <div><label>交替轮播停留时长（秒）</label><div class="hint">10–3600 秒，默认 30 秒</div></div>
+        <div class="num-pair">
+          <input type="number" id="altSec" min="10" max="3600" value="30" style="width:76px">
+          <button onclick="saveAltSec()">保存</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><label>天气城市（支持中文）</label><div class="hint">自动转经纬度并每 30 分钟静默刷新</div></div>
+        <div class="num-pair">
+          <input type="text" id="wxCity" maxlength="20" value="北京" style="width:110px">
+          <button class="primary" style="padding:7px 12px" onclick="saveWeatherCity()">保存并刷新</button>
+        </div>
+      </div>
+      <div class="row">
+        <div><label>手动经纬度兜底</label><div class="hint">生僻地点或离线解析异常时启用</div></div>
+        <input type="checkbox" id="wxManual" onchange="toggleManualCoords()">
+      </div>
+      <div class="row" id="wxCoordRow" style="display:none">
+        <label>纬度 / 经度</label>
+        <div class="num-pair">
+          <input type="number" id="wxLat" step="0.0001" value="39.9042" style="width:90px">
+          <input type="number" id="wxLon" step="0.0001" value="116.4074" style="width:90px">
+        </div>
+      </div>
+      <div class="subhead">全息天气特效一键预览（天气视图下左右滑也可切换）</div>
+      <div class="grid-sm">
+        <button class="fx" id="wxPrevLive" onclick="previewWx('live')">📡 实时</button>
+        <button class="fx" id="wxPrev_sunny_day" onclick="previewWx('sunny_day')">☀️ 晴日</button>
+        <button class="fx" id="wxPrev_clear_night" onclick="previewWx('clear_night')">🌙 星夜</button>
+        <button class="fx" id="wxPrev_cloudy" onclick="previewWx('cloudy')">☁️ 多云</button>
+        <button class="fx" id="wxPrev_rain" onclick="previewWx('rain')">🌧️ 雨天</button>
+        <button class="fx" id="wxPrev_thunderstorm" onclick="previewWx('thunderstorm')">⛈️ 雷阵雨</button>
+        <button class="fx" id="wxPrev_snow" onclick="previewWx('snow')">❄️ 下雪</button>
+        <button class="fx" id="wxPrev_fog_wind" onclick="previewWx('fog_wind')">🌬️ 雾风</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>光学调试与显示控制 <span>硬件零损耗镜像</span></h2>
+      <div class="row"><div><label>X 轴镜像 (Mirror X)</label><div class="hint">棱镜水平翻转校正</div></div><input type="checkbox" id="mirrorX" onchange="saveDisplay()"></div>
+      <div class="row"><div><label>Y 轴镜像 (Mirror Y)</label><div class="hint">棱镜垂直翻转校正</div></div><input type="checkbox" id="mirrorY" onchange="saveDisplay()"></div>
+      <div class="row"><div><label>AMOLED 亮度 (<span id="briVal">50</span>%)</label><div class="hint">棱镜防重影推荐 45%-55%，可自由调节</div></div><input type="range" id="brightness" min="10" max="100" value="50" oninput="briVal.textContent=this.value" onchange="saveDisplay()"></div>
+      <div class="row"><div><label>边缘时间与节日文字</label><div class="hint">常开：永久显示；3秒淡出：交互/切主题亮3秒后隐入纯黑；全部关闭：纯黑无字</div></div><select id="hudMode" onchange="saveDisplay()" style="width:136px"><option value="always">常驻显示</option><option value="auto_hide">3 秒淡出</option><option value="off">全部关闭</option></select></div>
+      <div class="row"><div><label>AMOLED 防烧屏微移</label><div class="hint">每隔数分钟 2-4px 呼吸位移</div></div><input type="checkbox" id="burnIn" checked onchange="saveDisplay()"></div>
+      <div class="row"><div><label>当前画面模式</label><div class="hint">在 3D 全息舞台与小智原界面间切换</div></div><button id="btnStageToggle" onclick="toggleStage()">切回小智原界面</button></div>
+    </div>
+
+    <div class="card">
+      <h2>远程彩蛋特效测试 <span>立即触发</span></h2>
+      <div class="grid">
+        <button class="fx" onclick="fx('fireworks')">🎆 星爆烟花</button>
+        <button class="fx" onclick="fx('snow_storm')">❄️ 8秒暴风雪</button>
+        <button class="fx" onclick="fx('coin_rain')">🪙 金币福雨</button>
+        <button class="fx" onclick="fx('wind_blow')">💨 3D吹散重组</button>
+        <button class="fx" onclick="fx('thunder')">⚡ 惊蛰闪电</button>
+        <button class="fx" onclick="fx('ghost_pop')">👻 幽灵迎面</button>
+        <button class="fx" onclick="fx('lantern_fly')">🏮 放孔明灯</button>
+        <button class="fx" onclick="fx('petals')">🌸 五瓣花雨</button>
+        <button class="fx" onclick="fx('candle_blow')">🕯️ 吹灭蜡烛</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>主题切换 <span>自动历法 / 4大节 / 24节气3D微景观 / 工坊槽位</span></h2>
+      <div class="subhead">浮光工坊 DIY 槽位（1–4）</div>
+      <div class="grid-sm" id="customSlotGrid"></div>
+      <div class="subhead">重点节日</div>
+      <div class="grid" id="majorGrid"></div>
+      <div class="subhead">二十四节气（24 套独立中国传统文化 3D 雕塑）</div>
+      <div class="grid-sm" id="termGrid"></div>
+    </div>
+
+    <div class="card">
+      <h2>交互传感器调参 <span>零位移桌面交互</span></h2>
+      <div class="row"><div><label>QMI8658 Z轴轻敲检测</label><div class="hint" id="imuHint">轻敲棱镜顶面或桌面触发</div></div><input type="checkbox" id="tapOn" checked onchange="saveSensors()"></div>
+      <div class="row"><label>轻敲灵敏度 (<span id="tapVal">6</span>/10)</label><input type="range" id="tapSens" min="1" max="10" value="6" oninput="tapVal.textContent=this.value" onchange="saveSensors()"></div>
+      <div class="row"><div><label>麦克风吹气检测</label><div class="hint">仅在小智 Idle 待命时生效，吹散 3D 点云再重组</div></div><input type="checkbox" id="blowOn" checked onchange="saveSensors()"></div>
+      <div class="row"><label>吹气灵敏度 (<span id="blowVal">6</span>/10)</label><input type="range" id="blowSens" min="1" max="10" value="6" oninput="blowVal.textContent=this.value" onchange="saveSensors()"></div>
+    </div>
+
+    <div class="card">
+      <h2>自定义纪念日 / 生日 <span>3D 星光双层蛋糕 · 吹气灭烛放烟花</span></h2>
+      <div class="row"><label>启用自定义纪念日</label><input type="checkbox" id="cdayOn"></div>
+      <div class="row"><label>公历日期 (月 / 日)</label><div class="num-pair"><input type="number" id="cdayMon" min="1" max="12" value="1">月<input type="number" id="cdayDay" min="1" max="31" value="1">日</div></div>
+      <div class="row"><label>纪念日标题</label><input type="text" id="cdayName" maxlength="20" value="纪念日" style="width:160px"></div>
+      <div style="margin-top:10px"><button class="primary" style="width:100%" onclick="saveCustomDay()">保存纪念日并立即生效</button></div>
+    </div>
+  </div>
+
+  <!-- ================= TAB 2: HOLOFEST 3D STUDIO (DIY) ================= -->
+  <div class="pane" id="paneStudio">
+    <div class="card">
+      <h2>1:1 3D 点云实时预览 <span>加法混光 · 帧间拖尾 · 全息光环</span></h2>
+      <div class="stage-wrap">
+        <div class="prism-box"><canvas id="studioCanvas" width="360" height="360"></canvas></div>
+        <div class="grid-3" style="width:100%">
+          <button class="fx" onclick="simTriggerFirework()">🎆 预览烟花</button>
+          <button class="fx" onclick="simTriggerBlow()">💨 预览吹散</button>
+          <button class="fx" onclick="simTriggerLightning()">⚡ 预览闪电</button>
+        </div>
+        <div class="grid-2" style="width:100%">
+          <button class="primary" onclick="pushPreview()">⚡ 实时推到棱镜预览</button>
+          <button class="gold" onclick="saveCurrentSlot()">💾 保存到槽位 <span id="saveSlotLabel">1</span></button>
+        </div>
+        <div class="grid-sm" style="width:100%" id="studioSlotBar"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>大师色卡 &amp; 祝福短语 <span>加法混光自动叠出纯白高光核</span></h2>
+      <div class="grid-3" id="palettePresets" style="margin-bottom:10px"></div>
+      <div class="row"><label>作品名称</label><input type="text" id="stName" maxlength="16" value="冰青圣诞" style="width:160px" oninput="syncFromUi()"></div>
+      <div class="row"><label>角落微光祝福语</label><input type="text" id="stGreet" maxlength="18" value="圣诞快乐" style="width:160px" oninput="syncFromUi()"></div>
+      <div class="row">
+        <label>主色 / 辅色 / 高光色</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="color" id="stPrimary" value="#22d3ee" oninput="syncFromUi()">
+          <input type="color" id="stSecondary" value="#10e8b8" oninput="syncFromUi()">
+          <input type="color" id="stPartCol" value="#e6fcff" oninput="syncFromUi()">
+        </div>
+      </div>
+      <div class="row"><label>全息光效强度 (<span id="stGlowV">85</span>%)</label><input type="range" id="stGlow" min="20" max="100" value="85" oninput="stGlowV.textContent=this.value;syncFromUi()"></div>
+    </div>
+
+    <div class="card">
+      <h2>中心 3D 主景创作 <span>3D 点云雕塑 / 霓虹手绘 / 32×32像素画</span></h2>
+      <div class="grid-3" style="margin-bottom:10px">
+        <button id="mBtnBuiltin" class="active" onclick="setMotifMode('builtin_template')">🎄 3D 雕塑</button>
+        <button id="mBtnDoodle" onclick="setMotifMode('neon_doodle')">✍️ 霓虹手绘</button>
+        <button id="mBtnPixel" onclick="setMotifMode('pixel_art')">🖼️ 图片转像素</button>
+      </div>
+
+      <div class="mode-box active" id="boxBuiltin">
+        <div class="row">
+          <label>选择 3D 全息雕塑模板</label>
+          <select id="stTemplate" onchange="syncFromUi(true)">
+            <option value="christmas">🎄 圣诞节 · 3D 螺旋星带圣诞树</option>
+            <option value="spring_festival">🏮 春节 · 3D 朱红宫灯与福字</option>
+            <option value="halloween">🎃 万圣节 · 3D 幻紫南瓜灯与幽灵</option>
+            <option value="mid_autumn">🌕 中秋 · 3D 广寒玉兔满月与孔明灯</option>
+            <option value="custom_day">🎂 纪念日 · 3D 双层星光蛋糕</option>
+            <option value="spring_rain">🌧️ 早春 · 立春燕(0) / 雨水油纸伞(1) / 惊蛰雷鼓(2)</option>
+            <option value="spring_blossom">🌸 仲春 · 春分太极(0) / 清明纸鸢(1) / 谷雨牡丹(2)</option>
+            <option value="summer_lotus">🎋 初夏 · 立夏墨竹(0) / 小满麦穗(1) / 芒种荷蜻蜓(2)</option>
+            <option value="summer_sun">☀️ 盛夏 · 夏至浑天仪(0) / 小暑团扇(1) / 大暑荷花(2)</option>
+            <option value="autumn_moon">🍂 初秋 · 立秋梧桐(0) / 处暑乌篷舟(1) / 白露蒹葭露(2)</option>
+            <option value="autumn_leaves">🍁 深秋 · 秋分银杏(0) / 寒露秋菊(1) / 霜降红枫(2)</option>
+            <option value="winter_frost">❄️ 仲冬 · 立冬煮茶壶(0) / 小雪飞檐亭(1) / 大雪冰晶(2)</option>
+            <option value="winter_lantern">🌺 岁末 · 冬至八角灯(0) / 小寒迎客松(1) / 大寒红梅(2)</option>
+            <option value="wx_sunny_day">☀️ 天气预览 · 晴日大太阳</option>
+            <option value="wx_clear_night">🌙 天气预览 · 晴夜星月</option>
+            <option value="wx_cloudy">☁️ 天气预览 · 3D 发光云团</option>
+            <option value="wx_rain">🌧️ 天气预览 · 发光雨云与涟漪</option>
+            <option value="wx_thunderstorm">⛈️ 天气预览 · 雷云骤雨闪电</option>
+            <option value="wx_snow">❄️ 天气预览 · 雪云与飘雪</option>
+            <option value="wx_fog_wind">🌬️ 天气预览 · 雾霭疾风流线</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>节气专属图案 (0 / 1 / 2)</label>
+          <select id="stVariant" onchange="syncFromUi(true)">
+            <option value="0">图案 0（立春/春分/立夏/夏至/立秋/秋分/立冬/冬至）</option>
+            <option value="1">图案 1（雨水/清明/小满/小暑/处暑/寒露/小雪/小寒）</option>
+            <option value="2">图案 2（惊蛰/谷雨/芒种/大暑/白露/霜降/大雪/大寒）</option>
+          </select>
+        </div>
+        <div class="row"><label>3D 自转速度 (<span id="stSpinV">44</span>)</label><input type="range" id="stSpin" min="15" max="95" value="44" oninput="stSpinV.textContent=this.value;syncFromUi()"></div>
+      </div>
+
+      <div class="mode-box" id="boxDoodle">
+        <div class="hint" style="margin-bottom:8px">直接在上方纯黑预览画布上涂鸦/写字（自动抽稀 ≤ 64 点，自带加法混光、帧间拖尾与全息底座，当前 <b id="doodleCnt">0</b>/64）</div>
+        <div class="row"><label>霓虹画笔颜色</label><div class="swatches" id="brushSwatches"></div></div>
+        <div class="grid-2" style="margin-top:8px">
+          <button onclick="undoDoodle()">↩️ 撤销上一笔</button>
+          <button onclick="clearDoodle()">🗑️ 清空画板</button>
+        </div>
+      </div>
+
+      <div class="mode-box" id="boxPixel">
+        <div class="hint" style="margin-bottom:8px">纯前端裁剪缩放至 32×32 并抠黑透明，设备端以 3D 微倾悬浮体素 + 全息光环渲染（数据 &lt; 0.6KB）</div>
+        <div class="row"><label>选择本地图片</label><input type="file" id="pxFile" accept="image/*" style="max-width:190px;font-size:12px" onchange="onPixelFile(this)"></div>
+        <div class="row"><label>暗部自动抠黑阈值 (<span id="pxThrV">38</span>)</label><input type="range" id="pxThr" min="5" max="120" value="38" oninput="pxThrV.textContent=this.value;reprocessPixelImg()"></div>
+        <div class="grid-2" style="margin-top:6px">
+          <button onclick="loadDemoPixel('heart')">💖 内置像素爱心</button>
+          <button onclick="loadDemoPixel('cat')">🐱 内置赛博猫头</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>环境精灵与拖尾实验室 <span>六角雪花 / 五瓣花 / 枫叶 / 光迹</span></h2>
+      <div class="row">
+        <label>环境粒子形态</label>
+        <select id="stShape" onchange="syncFromUi(true)">
+          <option value="snow">❄️ 六角晶体雪花</option><option value="star">✨ 发光四芒星</option>
+          <option value="petal">🌸 五瓣花瓣</option><option value="firefly">🟢 呼吸萤火虫</option>
+          <option value="coin">🪙 鎏金古钱</option><option value="heart">💖 发光爱心</option>
+          <option value="orb">🔮 悬浮光泡</option><option value="meteor">☄️ 雨丝流星</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>运动方向</label>
+        <select id="stMotion" onchange="syncFromUi(true)">
+          <option value="fall">⬇️ 缓落</option><option value="rise">⬆️ 上升漂浮</option>
+          <option value="hover">✨ 悬浮呼吸</option><option value="orbit">🌀 环形漂浮</option>
+        </select>
+      </div>
+      <div class="row"><label>环境密度 (<span id="stDenV">18</span>)</label><input type="range" id="stDen" min="4" max="24" value="18" oninput="stDenV.textContent=this.value;syncFromUi(true)"></div>
+      <div class="row"><label>运动速度 (<span id="stSpdV">48</span>)</label><input type="range" id="stSpd" min="10" max="100" value="48" oninput="stSpdV.textContent=this.value;syncFromUi()"></div>
+      <div class="row"><label>微风摆动 (<span id="stWindV">40</span>)</label><input type="range" id="stWind" min="0" max="100" value="40" oninput="stWindV.textContent=this.value;syncFromUi()"></div>
+      <div class="row"><label>帧间光迹拖尾 (Motion Trail)</label><input type="checkbox" id="stTrails" checked onchange="syncFromUi()"></div>
+    </div>
+
+    <div class="card">
+      <h2>零位移交互绑定 <span>轻敲 / 双击 / 吹气</span></h2>
+      <div class="row"><label>单击轻敲 (OnTap)</label><select id="stTap" onchange="syncFromUi()"></select></div>
+      <div class="row"><label>双击轻敲 (OnDoubleTap)</label><select id="stDtap" onchange="syncFromUi()"></select></div>
+      <div class="row"><label>麦克风吹气 (OnBlow)</label><select id="stBlow" onchange="syncFromUi()"></select></div>
+    </div>
+
+    <div class="card">
+      <h2>配方分享（导出 / 导入 JSON） <span>备份与社区分享</span></h2>
+      <textarea id="recipeJsonBox" placeholder="点击“导出配方”生成 JSON，或粘贴他人配方点击“导入应用”"></textarea>
+      <div class="grid-3" style="margin-top:8px">
+        <button onclick="exportRecipeJson()">📤 导出配方</button>
+        <button onclick="copyRecipeJson()">📋 复制 JSON</button>
+        <button onclick="importRecipeJson()">📥 导入应用</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast">已更新</div>
+<script>
+let state={stage_active:true,custom_slots:[]};
+let selectedSlot=1;
+const MASTER_PALETTES=[
+  {n:'冰青极光',p:'#22D3EE',s:'#10E8B8',c:'#E6FCFF'},
+  {n:'朱砂鎏金',p:'#FF2442',s:'#FFBD4A',c:'#FFF2C6'},
+  {n:'幻紫魅影',p:'#FF6B1A',s:'#A855F7',c:'#C4F1FF'},
+  {n:'广寒月金',p:'#FDE68A',s:'#FB923C',c:'#F8FAFC'},
+  {n:'樱雾绯红',p:'#F472B6',s:'#C084FC',c:'#FCE7F3'},
+  {n:'翠荷流萤',p:'#34D399',s:'#FB7185',c:'#BEF264'}
+];
+const BRUSH_COLORS=['#22D3EE','#10E8B8','#E6FCFF','#FF2442','#FFBD4A','#A855F7','#F472B6','#FDE047'];
+const FX_OPTS=[
+  ['fireworks','🎆 星爆烟花'],['snow_storm','❄️ 8秒暴风雪'],['wind_blow','💨 3D吹散重组'],
+  ['sparkle','✨ 星芒扫光'],['coin_rain','🪙 金币福雨'],['lantern_fly','🏮 放孔明灯'],
+  ['petals','🌸 五瓣花雨'],['thunder','⚡ 惊蛰闪电'],['ghost_pop','👻 幽灵迎面'],['candle_blow','🕯️ 吹灭蜡烛']
+];
+
+let recipe={
+  name:'冰青圣诞',greeting:'圣诞节',primary:'#22D3EE',secondary:'#10E8B8',particle_color:'#E6FCFF',glow:85,
+  motif_mode:'builtin_template',template:'christmas',variant:0,spin_speed:44,
+  particles:{shape:'snow',motion:'fall',density:18,speed:48,wind:40,depth_3d:true,trails:true},
+  interactions:{tap:'fireworks',double_tap:'snow_storm',blow:'wind_blow'},
+  doodle:{palette:[...BRUSH_COLORS],pts:[]},
+  pixel:{palette:Array(16).fill('#000000'),data:'0'.repeat(1024)}
+};
+let brushIdx=0, drawing=false, lastDrawPt=null, lastImgObj=null;
+
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._tid);t._tid=setTimeout(()=>t.classList.remove('show'),1800);}
+async function api(url,body){const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};const r=await fetch(url,opt);if(!r.ok)throw new Error(r.status);return r.json();}
+function fmtKB(b){return (b/1024).toFixed(1)+' KB';}
+
+function switchTab(t){
+  document.getElementById('paneCtrl').classList.toggle('active',t==='ctrl');
+  document.getElementById('paneStudio').classList.toggle('active',t==='studio');
+  document.getElementById('tabBtnCtrl').classList.toggle('active',t==='ctrl');
+  document.getElementById('tabBtnStudio').classList.toggle('active',t==='studio');
+  if(t==='studio'){rebuildCloud3D();startPreviewLoop();}
+}
+
+// ==================== Console Tab ====================
+function renderThemes(themes,mode,activeId,slots){
+  const cg=document.getElementById('customSlotGrid'); cg.innerHTML='';
+  (slots||[]).forEach(s=>{
+    const b=document.createElement('button');
+    b.textContent=s.used?('✨ '+s.name):('空槽位'+s.slot);
+    if(mode===s.id)b.classList.add('active');
+    b.onclick=()=>s.used?setTheme(s.id,s.name):(selectedSlot=s.slot,switchTab('studio'),renderStudioSlots());
+    cg.appendChild(b);
+  });
+  const mg=document.getElementById('majorGrid'), tg=document.getElementById('termGrid');
+  mg.innerHTML=''; tg.innerHTML='';
+  const addBtn=(parent,id,label,isAct)=>{const b=document.createElement('button');b.textContent=label;if(isAct)b.classList.add('active');b.onclick=()=>setTheme(id,label);parent.appendChild(b);};
+  addBtn(mg,'auto','✨ 自动历法',mode==='auto');
+  themes.forEach(t=>{if(t.cat==='term')addBtn(tg,t.id,t.name,mode===t.id);else addBtn(mg,t.id,t.name,mode===t.id);});
+}
+
+async function refresh(){
+  try{
+    const d=await api('/api/status');
+    state=d;
+    document.getElementById('curTheme').textContent=d.active_name+(d.theme_mode==='auto'?' (自动)':'');
+    document.getElementById('netAddr').textContent=(d.ip||'--')+' · holofest.local';
+    document.getElementById('nextFest').textContent=d.next_days>=0?(d.next_festival+' · 还有 '+d.next_days+' 天'):'等待校时';
+    document.getElementById('freeSram').textContent=fmtKB(d.free_sram);
+    document.getElementById('freePsram').textContent=fmtKB(d.free_psram);
+    document.getElementById('mirrorX').checked=!!d.mirror_x;
+    document.getElementById('mirrorY').checked=!!d.mirror_y;
+    document.getElementById('brightness').value=d.brightness;
+    document.getElementById('briVal').textContent=d.brightness;
+    if(document.activeElement!==document.getElementById('hudMode'))document.getElementById('hudMode').value=d.hud_mode||'always';
+    document.getElementById('burnIn').checked=!!d.burn_in_protect;
+    document.getElementById('btnStageToggle').textContent=d.stage_active?'切回小智原界面':'进入全息舞台';
+    document.getElementById('tapOn').checked=!!d.tap_enabled;
+    document.getElementById('tapSens').value=d.tap_sensitivity;
+    document.getElementById('tapVal').textContent=d.tap_sensitivity;
+    document.getElementById('imuHint').textContent=d.imu_ready?'QMI8658 在线 · 轻敲棱镜顶面/桌面触发':'未检测到 QMI8658（仍可用边缘触控）';
+    document.getElementById('blowOn').checked=!!d.blow_enabled;
+    document.getElementById('blowSens').value=d.blow_sensitivity;
+    document.getElementById('blowVal').textContent=d.blow_sensitivity;
+    document.getElementById('cdayOn').checked=!!d.custom_day_enabled;
+    document.getElementById('cdayMon').value=d.custom_day_month;
+    document.getElementById('cdayDay').value=d.custom_day_day;
+    document.getElementById('cdayName').value=d.custom_day_name||'纪念日';
+    // Weather & Display Mode sync
+    const dm=d.display_mode||'festival', av=d.active_view||'festival';
+    document.getElementById('dmFestival').classList.toggle('active',dm==='festival');
+    document.getElementById('dmWeather').classList.toggle('active',dm==='weather');
+    document.getElementById('dmAlternate').classList.toggle('active',dm==='alternate');
+    if(document.activeElement!==document.getElementById('altSec'))document.getElementById('altSec').value=d.alternate_interval_sec||30;
+    if(document.activeElement!==document.getElementById('wxCity'))document.getElementById('wxCity').value=d.weather_city||'北京';
+    document.getElementById('wxManual').checked=!!d.weather_use_manual_coords;
+    document.getElementById('wxCoordRow').style.display=d.weather_use_manual_coords?'flex':'none';
+    if(document.activeElement!==document.getElementById('wxLat'))document.getElementById('wxLat').value=(d.weather_lat??39.9042).toFixed(4);
+    if(document.activeElement!==document.getElementById('wxLon'))document.getElementById('wxLon').value=(d.weather_lon??116.4074).toFixed(4);
+    document.getElementById('btnSwitchView').textContent=(av==='weather')?'切回节气节日':'切换到天气';
+    const wxTxt=d.weather_valid?(`${d.weather_city} · ${Math.round(d.weather_temp_c)}°C · ${d.weather_condition_zh}`):(`${d.weather_city||'北京'} · 等待实时天气同步`);
+    document.getElementById('wxSummary').textContent=wxTxt+(d.weather_preview?' (预览中)':'');
+    document.getElementById('wxLiveBadge').textContent=(av==='weather'?'当前：天气视图':'当前：节气视图');
+    ['sunny_day','clear_night','cloudy','rain','thunderstorm','snow','fog_wind'].forEach(k=>{
+      const el=document.getElementById('wxPrev_'+k); if(el)el.classList.toggle('active',!!d.weather_preview&&d.weather_condition===k);
+    });
+    document.getElementById('wxPrevLive').classList.toggle('active',!d.weather_preview&&av==='weather');
+    if(d.themes)renderThemes(d.themes,d.theme_mode,d.active_id,d.custom_slots);
+    renderStudioSlots();
+  }catch(e){}
+}
+async function setTheme(id,name){await api('/api/theme',{theme_id:id});toast('已切换：'+name);refresh();}
+async function fx(name){await api('/api/effect',{effect:name});toast('已触发特效：'+name);}
+async function switchView(v){await api('/api/view',{view:v});toast('已切换显示视图');refresh();}
+async function setDispMode(m){const sec=Math.max(10,Math.min(3600,+altSec.value||30));await api('/api/display_mode',{mode:m,interval_sec:sec});toast('显示模式已更新');refresh();}
+async function saveAltSec(){await setDispMode(state.display_mode||'alternate');}
+function toggleManualCoords(){wxCoordRow.style.display=wxManual.checked?'flex':'none';}
+async function saveWeatherCity(){
+  await api('/api/weather/config',{city:wxCity.value.trim()||'北京',use_manual_coords:wxManual.checked,lat:+wxLat.value||39.9042,lon:+wxLon.value||116.4074,refresh:true});
+  toast('城市已保存，正在刷新 Open-Meteo 实时天气');
+  setTimeout(refresh,1500);
+}
+async function refreshWeatherNow(){await api('/api/weather/config',{refresh:true});toast('已触发实时天气刷新');setTimeout(refresh,1500);}
+async function previewWx(c){await api('/api/weather/preview',{condition:c});toast(c==='live'?'已恢复实时天气':'已预览天气特效');refresh();}
+async function saveDisplay(){await api('/api/display',{mirror_x:mirrorX.checked,mirror_y:mirrorY.checked,brightness:+brightness.value,burn_in_protect:burnIn.checked,stage_active:!!state.stage_active,hud_mode:hudMode.value});toast('光学参数已保存');}
+async function toggleStage(){state.stage_active=!state.stage_active;await saveDisplay();refresh();}
+async function saveSensors(){await api('/api/sensors',{tap_enabled:tapOn.checked,tap_sensitivity:+tapSens.value,blow_enabled:blowOn.checked,blow_sensitivity:+blowSens.value});toast('交互参数已保存');}
+async function saveCustomDay(){await api('/api/custom_day',{enabled:cdayOn.checked,month:+cdayMon.value||1,day:+cdayDay.value||1,name:cdayName.value.trim()||'纪念日'});toast('纪念日已写入 NVS');refresh();}
+
+// ==================== HoloFest Studio Controls ====================
+function initStudioControls(){
+  const pg=document.getElementById('palettePresets'); pg.innerHTML='';
+  MASTER_PALETTES.forEach(m=>{
+    const b=document.createElement('button'); b.className='pal-card';
+    b.innerHTML=`<span class="pal-dots"><i style="background:${m.p}"></i><i style="background:${m.s}"></i><i style="background:${m.c}"></i></span>${m.n}`;
+    b.onclick=()=>{recipe.primary=m.p;recipe.secondary=m.s;recipe.particle_color=m.c;syncToUi();toast('套用色卡：'+m.n);};
+    pg.appendChild(b);
+  });
+  const bs=document.getElementById('brushSwatches'); bs.innerHTML='';
+  BRUSH_COLORS.forEach((c,i)=>{
+    const d=document.createElement('div'); d.className='swatch'+(i===0?' active':''); d.style.background=c;
+    d.onclick=()=>{brushIdx=i;bs.querySelectorAll('.swatch').forEach((el,j)=>el.classList.toggle('active',j===i));};
+    bs.appendChild(d);
+  });
+  ['stTap','stDtap','stBlow'].forEach(id=>{
+    const sel=document.getElementById(id); sel.innerHTML='';
+    FX_OPTS.forEach(([v,lbl])=>{const o=document.createElement('option');o.value=v;o.textContent=lbl;sel.appendChild(o);});
+  });
+  syncToUi();
+  bindDoodleCanvas();
+}
+
+function renderStudioSlots(){
+  const bar=document.getElementById('studioSlotBar'); if(!bar)return;
+  bar.innerHTML='';
+  document.getElementById('saveSlotLabel').textContent=selectedSlot;
+  for(let s=1;s<=4;s++){
+    const meta=(state.custom_slots||[]).find(x=>x.slot===s);
+    const b=document.createElement('button');
+    b.textContent=(s===selectedSlot?'● ':'')+(meta&&meta.used?meta.name:('槽位'+s));
+    if(s===selectedSlot)b.classList.add('active');
+    b.onclick=async()=>{
+      selectedSlot=s; renderStudioSlots();
+      if(meta&&meta.used){try{const r=await api('/api/recipe?slot='+s);applyLoadedRecipe(r);toast('已载入槽位 '+s+'：'+r.name);}catch(e){}}
+    };
+    bar.appendChild(b);
+  }
+}
+
+function setMotifMode(m){
+  recipe.motif_mode=m;
+  mBtnBuiltin.classList.toggle('active',m==='builtin_template');
+  mBtnDoodle.classList.toggle('active',m==='neon_doodle');
+  mBtnPixel.classList.toggle('active',m==='pixel_art');
+  boxBuiltin.classList.toggle('active',m==='builtin_template');
+  boxDoodle.classList.toggle('active',m==='neon_doodle');
+  boxPixel.classList.toggle('active',m==='pixel_art');
+  rebuildCloud3D();
+}
+
+function syncToUi(){
+  stName.value=recipe.name||'浮光定制';
+  stGreet.value=recipe.greeting||'';
+  stPrimary.value=recipe.primary||'#22D3EE';
+  stSecondary.value=recipe.secondary||'#10E8B8';
+  stPartCol.value=recipe.particle_color||'#E6FCFF';
+  stGlow.value=recipe.glow??85; stGlowV.textContent=stGlow.value;
+  setMotifMode(recipe.motif_mode||'builtin_template');
+  stTemplate.value=recipe.template||'christmas';
+  stVariant.value=String(recipe.variant??0);
+  stSpin.value=recipe.spin_speed??44; stSpinV.textContent=stSpin.value;
+  stShape.value=recipe.particles.shape||'snow';
+  stMotion.value=recipe.particles.motion||'fall';
+  stDen.value=recipe.particles.density??18; stDenV.textContent=stDen.value;
+  stSpd.value=recipe.particles.speed??48; stSpdV.textContent=stSpd.value;
+  stWind.value=recipe.particles.wind??40; stWindV.textContent=stWind.value;
+  stTrails.checked=recipe.particles.trails!==false;
+  stTap.value=recipe.interactions.tap||'fireworks';
+  stDtap.value=recipe.interactions.double_tap||'snow_storm';
+  stBlow.value=recipe.interactions.blow||'wind_blow';
+  doodleCnt.textContent=(recipe.doodle&&recipe.doodle.pts)?recipe.doodle.pts.length:0;
+  rebuildCloud3D();
+}
+
+function syncFromUi(rebuild){
+  recipe.name=stName.value.trim()||'浮光定制';
+  recipe.greeting=stGreet.value.trim();
+  recipe.primary=stPrimary.value.toUpperCase();
+  recipe.secondary=stSecondary.value.toUpperCase();
+  recipe.particle_color=stPartCol.value.toUpperCase();
+  recipe.glow=+stGlow.value;
+  recipe.template=stTemplate.value;
+  recipe.variant=+stVariant.value||0;
+  recipe.spin_speed=+stSpin.value||44;
+  recipe.particles={shape:stShape.value,motion:stMotion.value,density:+stDen.value,speed:+stSpd.value,wind:+stWind.value,depth_3d:true,trails:stTrails.checked};
+  recipe.interactions={tap:stTap.value,double_tap:stDtap.value,blow:stBlow.value};
+  if(rebuild)rebuildCloud3D();
+}
+
+function applyLoadedRecipe(r){
+  recipe={
+    name:r.name||'浮光定制',greeting:r.greeting||'',
+    primary:r.primary||'#22D3EE',secondary:r.secondary||'#10E8B8',particle_color:r.particle_color||'#E6FCFF',glow:r.glow??85,
+    motif_mode:r.motif_mode||'builtin_template',template:r.template||'christmas',variant:r.variant??0,spin_speed:r.spin_speed??44,
+    particles:Object.assign({shape:'snow',motion:'fall',density:18,speed:48,wind:40,depth_3d:true,trails:true},r.particles||{}),
+    interactions:Object.assign({tap:'fireworks',double_tap:'snow_storm',blow:'wind_blow'},r.interactions||{}),
+    doodle:r.doodle&&r.doodle.pts?r.doodle:{palette:[...BRUSH_COLORS],pts:[]},
+    pixel:r.pixel&&r.pixel.data?r.pixel:{palette:Array(16).fill('#000000'),data:'0'.repeat(1024)}
+  };
+  syncToUi();
+}
+
+// ==================== Neon Doodle & 32x32 Pixel Art ====================
+function bindDoodleCanvas(){
+  const cv=document.getElementById('studioCanvas');
+  const getNorm=(e)=>{
+    const rc=cv.getBoundingClientRect();
+    const cx=(e.touches?e.touches[0].clientX:e.clientX)-rc.left;
+    const cy=(e.touches?e.touches[0].clientY:e.clientY)-rc.top;
+    const x360=(cx/rc.width)*360, y360=(cy/rc.height)*360;
+    return [Math.max(0,Math.min(255,Math.round((x360-40)*255/280))),
+            Math.max(0,Math.min(255,Math.round((y360-40)*255/280)))];
+  };
+  const start=(e)=>{
+    if(recipe.motif_mode!=='neon_doodle')return;
+    e.preventDefault();
+    if(recipe.doodle.pts.length>=64){toast('已达 64 点上限');return;}
+    drawing=true; const [nx,ny]=getNorm(e);
+    recipe.doodle.pts.push([nx,ny,brushIdx,1]); lastDrawPt=[nx,ny];
+    doodleCnt.textContent=recipe.doodle.pts.length;
+  };
+  const move=(e)=>{
+    if(!drawing||recipe.motif_mode!=='neon_doodle')return;
+    e.preventDefault();
+    if(recipe.doodle.pts.length>=64){drawing=false;toast('已达 64 点上限');return;}
+    const [nx,ny]=getNorm(e);
+    if(Math.hypot(nx-lastDrawPt[0],ny-lastDrawPt[1])>=14){
+      recipe.doodle.pts.push([nx,ny,brushIdx,0]); lastDrawPt=[nx,ny];
+      doodleCnt.textContent=recipe.doodle.pts.length;
+    }
+  };
+  const end=()=>{drawing=false;};
+  cv.addEventListener('mousedown',start); cv.addEventListener('mousemove',move); window.addEventListener('mouseup',end);
+  cv.addEventListener('touchstart',start,{passive:false}); cv.addEventListener('touchmove',move,{passive:false}); cv.addEventListener('touchend',end);
+}
+function undoDoodle(){const pts=recipe.doodle.pts;while(pts.length>0){const p=pts.pop();if(p[3]===1)break;}doodleCnt.textContent=pts.length;}
+function clearDoodle(){recipe.doodle.pts=[];doodleCnt.textContent=0;}
+
+function onPixelFile(inp){
+  const f=inp.files&&inp.files[0]; if(!f)return;
+  const img=new Image(); img.onload=()=>{lastImgObj=img;reprocessPixelImg();toast('已转为 32×32 发光像素画');};
+  img.src=URL.createObjectURL(f);
+}
+function reprocessPixelImg(){
+  if(!lastImgObj)return;
+  const thr=+document.getElementById('pxThr').value;
+  const off=document.createElement('canvas'); off.width=32; off.height=32;
+  const c=off.getContext('2d'); c.fillStyle='#000'; c.fillRect(0,0,32,32);
+  const s=Math.min(lastImgObj.width,lastImgObj.height);
+  c.drawImage(lastImgObj,(lastImgObj.width-s)/2,(lastImgObj.height-s)/2,s,s,0,0,32,32);
+  const id=c.getImageData(0,0,32,32).data;
+  const buckets=new Map(), raw=[];
+  for(let i=0;i<1024;i++){
+    const r=id[i*4],g=id[i*4+1],b=id[i*4+2],a=id[i*4+3];
+    if(a<90||(0.299*r+0.587*g+0.114*b)<thr){raw.push(null);continue;}
+    raw.push([r,g,b]);
+    const k=((r>>5)<<6)|((g>>5)<<3)|(b>>5);
+    const e=buckets.get(k)||{n:0,r:0,g:0,b:0}; e.n++; e.r+=r; e.g+=g; e.b+=b; buckets.set(k,e);
+  }
+  const top=[...buckets.values()].sort((a,b)=>b.n-a.n).slice(0,15).map(e=>[Math.round(e.r/e.n),Math.round(e.g/e.n),Math.round(e.b/e.n)]);
+  const pal=['#000000']; const toHex=(r,g,b)=>'#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
+  top.forEach(rgb=>pal.push(toHex(rgb[0],rgb[1],rgb[2]))); while(pal.length<16)pal.push('#000000');
+  let hex='';
+  for(let i=0;i<1024;i++){
+    if(!raw[i]||!top.length){hex+='0';continue;}
+    let best=1,bd=1e9;
+    for(let j=0;j<top.length;j++){const d=(raw[i][0]-top[j][0])**2+(raw[i][1]-top[j][1])**2+(raw[i][2]-top[j][2])**2;if(d<bd){bd=d;best=j+1;}}
+    hex+=best.toString(16);
+  }
+  recipe.pixel={palette:pal,data:hex}; setMotifMode('pixel_art');
+}
+function loadDemoPixel(kind){
+  const pal=Array(16).fill('#000000'); pal[1]=recipe.primary; pal[2]=recipe.secondary; pal[3]='#FEF3C7';
+  const g=Array(1024).fill('0'), set=(x,y,c)=>{if(x>=0&&x<32&&y>=0&&y<32)g[y*32+x]=c;};
+  if(kind==='heart'){
+    for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+      const nx=(x-15.5)/10,ny=-(y-16.5)/10,v=Math.pow(nx*nx+ny*ny-1,3)-nx*nx*ny*ny*ny;
+      if(v<=0&&v>-0.55)set(x,y,'1'); else if(v<=-0.55&&((x+y)%3===0))set(x,y,'2');
+    }
+  }else{
+    for(let x=9;x<=22;x++){set(x,10,'1');set(x,23,'1');}
+    for(let y=10;y<=23;y++){set(9,y,'1');set(22,y,'1');}
+    for(let k=0;k<5;k++){set(9+k,10-k,'2');set(13,6+k,'2');set(22-k,10-k,'2');set(18,6+k,'2');}
+    set(13,15,'3');set(18,15,'3');set(15,18,'2');set(16,18,'2');set(5,16,'1');set(6,16,'1');set(25,16,'1');set(26,16,'1');
+  }
+  recipe.pixel={palette:pal,data:g.join('')}; setMotifMode('pixel_art'); toast('已加载 32×32 发光像素模板');
+}
+
+// ==================== Live Sync, Save & JSON Share ====================
+async function pushPreview(){syncFromUi();try{await api('/api/studio/preview',{recipe});toast('⚡ 已实时推送到棱镜预览');}catch(e){toast('推送失败，请检查设备连接');}}
+async function saveCurrentSlot(){syncFromUi();try{await api('/api/studio/save',{slot:selectedSlot,activate:true,recipe});toast('💾 已保存至槽位 '+selectedSlot+' 并生效');refresh();}catch(e){toast('保存失败，请重试');}}
+function exportRecipeJson(){syncFromUi();recipeJsonBox.value=JSON.stringify(recipe);toast('已生成配方 JSON');}
+function copyRecipeJson(){exportRecipeJson();navigator.clipboard&&navigator.clipboard.writeText(recipeJsonBox.value).then(()=>toast('已复制到剪贴板'));}
+function importRecipeJson(){try{applyLoadedRecipe(JSON.parse(recipeJsonBox.value));toast('📥 配方导入成功');}catch(e){toast('JSON 格式有误');}}
+
+// ==================== 3D Point-Cloud + Glowing Contour Simulator (Matches ESP32-S3 1:1 Engine) ====================
+let cloud3D=[], edges3D=[], amb3D=[], fw3D=[], rip3D=[], bolt3D=null;
+let simYaw=0, simOsc=false, simBlow=0, simIntro=0, simFxCd=4.2, animId=0, simLastT=0;
+
+function proj3D(x,y,z,cy,sy,cx,cy0){
+  const rx=x*cy+z*sy, rz=-x*sy+z*cy;
+  const ry=y*0.9511-rz*0.3090, rz2=y*0.3090+rz*0.9511;
+  const d=2.15+rz2; if(d<0.55)return null;
+  const sc=332/d;
+  return {x:cx+rx*sc, y:cy0+ry*sc, z:rz2};
+}
+function slotCol(s){return s===0?recipe.primary:s===1?recipe.secondary:s===2?recipe.particle_color:'#FFF9EC';}
+function addPt(x,y,z,c,fl,w){cloud3D.push({hx:x,hy:y,hz:z,ox:0,oy:0,oz:0,vx:0,vy:0,vz:0,c,fl,ph:Math.random()*6.28,w:w||0.9});}
+function addE(x0,y0,z0,x1,y1,z1,c,fl,tk){edges3D.push({x0,y0,z0,x1,y1,z1,c,fl:fl||0,tk:tk||1});}
+function addPoly(xs,ys,zs,cl,c,fl,tk){const n=xs.length,m=cl?n:n-1;for(let i=0;i<m;i++){const j=(i+1)%n;addE(xs[i],ys[i],zs?zs[i]:0,xs[j],ys[j],zs?zs[j]:0,c,fl,tk);}}
+
+function rebuildCloud3D(){
+  cloud3D=[]; edges3D=[]; amb3D=[]; rip3D=[]; simOsc=false; simIntro=0; simFxCd=4.2;
+  const tpl=recipe.template||'christmas', v=recipe.variant||0;
+  if(recipe.motif_mode==='builtin_template'){
+    if(tpl==='christmas'){
+      for(let i=0;i<560;i++){const u=Math.sqrt(Math.random()),y=-0.68+u*1.24,r=(0.035+u*0.59)*(0.84+0.16*Math.sin(u*31.4))*(0.55+Math.random()*0.49),a=Math.random()*6.283;addPt(Math.cos(a)*r,y,Math.sin(a)*r,u>0.72?1:(Math.random()<0.25?2:(Math.random()<0.15?3:0)),3,1.0);}
+      for(let i=0;i<180;i++){const u=i/179,y=-0.66+u*1.21,a=u*4.5*6.283,r=0.048+u*0.605;addPt(Math.cos(a)*r,y,Math.sin(a)*r,i%3===0?3:(u>0.74?1:2),7,1.15);}
+    }else if(tpl==='spring_festival'){
+      addE(0,-0.72,0,0,-0.48,0,1,0,1.8);
+      for(let rib=0;rib<6;rib++){const phi=rib*1.0472;let px=0,py=0,pz=0;for(let s=0;s<=8;s++){const th=0.53+s/8*2.07,r=0.56*Math.pow(Math.sin(th),0.78),y=-0.09-0.42*Math.cos(th),x=Math.cos(phi)*r,z=Math.sin(phi)*r;if(s>0)addE(px,py,pz,x,y,z,rib&1?0:1,0,1.8);px=x;py=y;pz=z;}}
+      [-0.46,0.28].forEach(cy=>{const xs=[],ys=[],zs=[];for(let i=0;i<10;i++){const a=i/10*6.283;xs.push(Math.cos(a)*0.25);ys.push(cy);zs.push(Math.sin(a)*0.25);}addPoly(xs,ys,zs,true,1,0,1.8);});
+      addPoly([0,0.2,0,-0.2],[-0.28,-0.09,0.1,-0.09],null,true,3,64,1.8);
+      for(let t=-2;t<=2;t++)addE(t*0.055,0.30,0,t*0.065,0.66,0,t===0?1:0,8,1.5);
+      for(let i=0;i<160;i++){const th=0.6+Math.random()*1.9,phi=Math.random()*6.283,r=0.54*Math.pow(Math.sin(th),0.78);addPt(Math.cos(phi)*r,-0.09-0.41*Math.cos(th),Math.sin(phi)*r,i%4===0?1:0,1,0.85);}
+    }else if(tpl==='halloween'){
+      simOsc=true;
+      [[-0.24,0.84,1],[-0.08,1,0],[0.08,1,0],[0.22,0.88,1]].forEach(([z,s,c])=>{const xs=[],ys=[],zs=[];for(let i=0;i<16;i++){const a=i/16*6.283;xs.push(Math.cos(a)*0.6*s);ys.push(0.04+Math.sin(a)*0.44*s);zs.push(z);}addPoly(xs,ys,zs,true,c,0,1.6);});
+      addPoly([-0.05,-0.03,0.06,0.14],[-0.38,-0.52,-0.60,-0.56],null,false,1,0,2);
+      addPoly([-0.32,-0.11,-0.22],[-0.04,-0.02,-0.20],[0.28,0.3,0.29],true,3,0,2.2);
+      addPoly([0.11,0.32,0.22],[-0.02,-0.04,-0.20],[0.3,0.28,0.29],true,3,0,2.2);
+      addPoly([-0.06,0.06,0],[0.09,0.09,0],[0.3,0.3,0.3],true,3,0,2);
+      addPoly([-0.36,-0.26,-0.18,-0.09,0,0.09,0.18,0.26,0.36],[0.14,0.24,0.18,0.27,0.19,0.27,0.18,0.24,0.14],[0.24,0.27,0.29,0.3,0.3,0.3,0.29,0.27,0.24],false,3,0,2.2);
+    }else if(tpl==='mid_autumn'){
+      simOsc=true;
+      const xs=[],ys=[];for(let i=0;i<24;i++){const a=i/24*6.283;xs.push(Math.cos(a)*0.44);ys.push(-0.10+Math.sin(a)*0.44);}addPoly(xs,ys,null,true,0,64,2);
+      // Sitting Jade Rabbit silhouette
+      addPoly([-0.14,-0.16,-0.11,-0.02,0.08,0.14,0.16,0.11,0.02,-0.08,-0.14],[0.14,0.02,-0.06,-0.06,-0.02,0.06,0.15,0.20,0.20,0.18,0.14],null,true,3,64,2);
+      addPoly([0.04,0.09,0.13,0.09,0.04],[-0.04,-0.18,-0.25,-0.16,-0.02],null,false,3,64,1.8);
+      addPoly([0.09,0.17,0.23,0.17,0.10],[-0.02,-0.14,-0.20,-0.12,0.00],null,false,3,64,1.8);
+      for(let i=0;i<160;i++){const r=Math.sqrt(Math.random())*0.42,a=Math.random()*6.283;addPt(Math.cos(a)*r,-0.1+Math.sin(a)*r,0.08,i%3===0?2:0,1,0.85);}
+      for(let i=0;i<120;i++){const phi=i/120*6.283,r=0.62+(Math.random()-0.5)*0.1;addPt(Math.cos(phi)*r,-0.1-Math.sin(phi)*r*0.4,Math.sin(phi)*r*0.91,i%4===0?3:1,3,0.95);}
+    }else if(tpl==='custom_day'){
+      const btx=[],bty=[],btz=[],bby=[],utx=[],uty=[],utz=[];
+      for(let i=0;i<14;i++){const a=i/14*6.283;btx.push(Math.cos(a)*0.56);btz.push(Math.sin(a)*0.56);bty.push(0.14+0.025*Math.sin(a*7));bby.push(0.48);}
+      addPoly(btx,bty,btz,true,1,0,1.8); addPoly(btx,bby,btz,true,0,0,1.6);
+      for(let i=0;i<12;i++){const a=i/12*6.283;utx.push(Math.cos(a)*0.36);utz.push(Math.sin(a)*0.36);uty.push(-0.18);}
+      addPoly(utx,uty,utz,true,1,0,1.8);
+      [0,2.094,4.188].forEach(a=>{const cx=Math.cos(a)*0.16,cz=Math.sin(a)*0.16;addE(cx,-0.18,cz,cx,-0.45,cz,2,0,2);addE(cx,-0.47,cz,cx,-0.60,cz,3,8,2.6);});
+    }else if(tpl==='spring_rain'){
+      simOsc=true;
+      if(v===0){ // 立春：春燕衔春
+        addPoly([-0.26,-0.14,0.02,0.18,0.34,0.18,0.00,-0.14,-0.26],[-0.20,-0.26,-0.20,-0.08,0.08,-0.02,0.02,-0.08,-0.20],null,false,0,0,2.2);
+        addPoly([-0.04,-0.24,-0.52,-0.64,-0.34,-0.06],[-0.16,-0.34,-0.48,-0.40,-0.20,-0.06],null,false,1,8,2);
+        addPoly([0.04,0.22,0.48,0.62,0.34,0.08],[-0.18,-0.36,-0.50,-0.42,-0.20,-0.06],null,false,1,8,2);
+        addE(0.18,-0.04,0,0.42,0.22,0,2,8,2); addE(0.14,-0.02,0,0.28,0.26,0,2,8,2);
+        addPoly([0,0.01,0],[0.52,0.34,0.20],null,false,1,0,1.8);
+      }else if(v===1){ // 雨水：古风油纸伞
+        addPoly([-0.60,-0.46,-0.26,0,0.26,0.46,0.60],[0.02,-0.14,-0.26,-0.32,-0.26,-0.14,0.02],null,false,0,0,2.2);
+        [-0.44,-0.22,0,0.22,0.44].forEach(rx=>addE(0,-0.32,0,rx,0.01,0,1,0,1.4));
+        addE(0,-0.32,0,0.16,0.48,0,2,0,2); addPoly([0.16,0.19,0.12],[0.48,0.56,0.58],null,false,2,0,2);
+      }else{ // 惊蛰：雷公连鼓环+闪电
+        const rx=[],ry=[];for(let i=0;i<16;i++){const a=i/16*6.283;rx.push(Math.cos(a)*0.52);ry.push(-0.04+Math.sin(a)*0.52);}addPoly(rx,ry,null,true,1,0,1.8);
+        for(let d=0;d<6;d++){const a=-1.57+d*1.0472,dx=Math.cos(a)*0.52,dy=-0.04+Math.sin(a)*0.52;const bx=[],by=[];for(let k=0;k<8;k++){const b=k/8*6.283;bx.push(dx+Math.cos(b)*0.11);by.push(dy+Math.sin(b)*0.11);}addPoly(bx,by,null,true,0,0,1.8);}
+        addPoly([0.08,-0.14,0.06,-0.12],[-0.34,-0.04,0.00,0.34],null,false,3,0,2.6);
+      }
+    }else if(tpl==='spring_blossom'){
+      simOsc=true;
+      if(v===0){ // 春分：中华太极阴阳
+        const cx=[],cy=[];for(let i=0;i<24;i++){const a=i/24*6.283;cx.push(Math.cos(a)*0.54);cy.push(-0.04+Math.sin(a)*0.54);}addPoly(cx,cy,null,true,2,0,2);
+        const sx=[],sy=[];for(let i=0;i<=12;i++){const a=-1.57+i/12*3.14;sx.push(Math.cos(a)*0.27);sy.push(-0.31+Math.sin(a)*0.27);}
+        for(let i=0;i<=12;i++){const a=-1.57-i/12*3.14;sx.push(Math.cos(a)*0.27);sy.push(0.23+Math.sin(a)*0.27);}addPoly(sx,sy,null,false,3,0,2);
+        for(let i=0;i<180;i++){const r=Math.sqrt(Math.random())*0.52,a=Math.random()*6.283,x=Math.cos(a)*r,y=-0.04+Math.sin(a)*r;addPt(x,y,0,x<0?0:1,1,0.85);}
+      }else if(v===1){ // 清明：传统菱形沙燕纸鸢
+        addPoly([0,0.44,0,-0.44],[-0.54,-0.14,0.22,-0.14],null,true,0,0,2.2);
+        addE(0,-0.54,0,0,0.22,0,1,0,1.6); addE(-0.44,-0.14,0,0.44,-0.14,0,1,0,1.6);
+        addPoly([0,0.06,-0.05,0.08,-0.03],[0.22,0.34,0.46,0.56,0.64],null,false,2,8,1.8);
+      }else{ // 谷雨：国色三层牡丹
+        for(let layer=0;layer<3;layer++){const n=6+layer*3,R=0.22+layer*0.18;for(let i=0;i<n;i++){const a=i/n*6.283+layer*0.35,ca=Math.cos(a),sa=Math.sin(a);const px=[],py=[];for(let k=0;k<7;k++){const b=k/6*3.14-1.57;px.push(ca*(R*0.65)+Math.cos(a+b)*R*0.42);py.push(-0.04+sa*(R*0.65)+Math.sin(a+b)*R*0.42);}addPoly(px,py,null,false,layer===2?1:0,16,1.8);}}
+      }
+    }else if(tpl==='summer_lotus'){
+      simOsc=true;
+      if(v===0){ // 立夏：东方三节墨竹
+        [[-0.22,0.54,-0.46],[0.02,0.56,-0.56],[0.24,0.52,-0.34]].forEach(([bx,y0,y1],k)=>{
+          addE(bx,y0,0,bx,y1,0,0,0,2.2);
+          for(let j=1;j<=3;j++){const y=y0+(y1-y0)*j/4;addE(bx-0.05,y,0,bx+0.05,y,0,3,0,2);}
+          addE(bx,y1+0.18,0,bx+(k===0?-0.26:0.28),y1+0.08,0,1,8,1.8);
+          addE(bx,y1+0.34,0,bx+(k===2?0.24:-0.26),y1+0.26,0,1,8,1.8);
+        });
+      }else if(v===1){ // 小满：三株饱满鎏金麦穗
+        [[-0.24,-0.16],[0,0],[0.24,0.16]].forEach(([bx,dx])=>{
+          addPoly([bx,bx+dx*0.4,bx+dx],[0.54,0.10,-0.46],null,false,1,8,2);
+          for(let g=0;g<7;g++){const u=g/6,gx=bx+dx*(0.4+u*0.6),gy=0.06-u*0.52;addE(gx,gy,0,gx-0.11,gy-0.09,0,0,8,1.8);addE(gx,gy,0,gx+0.11,gy-0.09,0,0,8,1.8);}
+        });
+      }else{ // 芒种：荷塘蜻蜓立荷苞
+        addPoly([0,-0.18,0,0.18,0],[0.48,0.18,-0.14,0.18,0.48],null,false,1,0,2);
+        addE(0,-0.16,0,0,-0.52,0,0,0,2.2);
+        addPoly([0,-0.26,-0.54,-0.28,0],[-0.34,-0.46,-0.42,-0.30,-0.34],null,false,2,8,1.8);
+        addPoly([0,0.26,0.54,0.28,0],[-0.34,-0.46,-0.42,-0.30,-0.34],null,false,2,8,1.8);
+        addPoly([0,-0.20,-0.42,-0.20,0],[-0.28,-0.30,-0.22,-0.20,-0.28],null,false,0,8,1.6);
+        addPoly([0,0.20,0.42,0.20,0],[-0.28,-0.30,-0.22,-0.20,-0.28],null,false,0,8,1.6);
+      }
+    }else if(tpl==='summer_sun'){
+      if(v===0){ // 夏至：浑天星仪+十二芒曜阳
+        const cx=[],cy=[];for(let i=0;i<16;i++){const a=i/16*6.283;cx.push(Math.cos(a)*0.24);cy.push(-0.06+Math.sin(a)*0.24);}addPoly(cx,cy,null,true,3,64,2);
+        for(let i=0;i<12;i++){const a=i/12*6.283,r1=(i&1)?0.46:0.60;addE(Math.cos(a)*0.28,-0.06+Math.sin(a)*0.28,0,Math.cos(a)*r1,-0.06+Math.sin(a)*r1,0,i&1?1:0,64,1.8);}
+        [[0.48,0.56,0],[-0.68,0.68,32]].forEach(([tl,r,fl],g)=>{const rx=[],ry=[],rz=[];for(let i=0;i<20;i++){const a=i/20*6.283,lx=Math.cos(a)*r;rx.push(lx*Math.cos(tl));ry.push(-0.06+lx*Math.sin(tl));rz.push(Math.sin(a)*r);}addPoly(rx,ry,rz,true,g,fl,1.6);});
+      }else if(v===1){ // 小暑：江南宫廷圆形团扇
+        simOsc=true;
+        const fx=[],fy=[];for(let i=0;i<24;i++){const a=i/24*6.283;fx.push(Math.cos(a)*0.48);fy.push(-0.14+Math.sin(a)*0.48);}addPoly(fx,fy,null,true,0,0,2.2);
+        addE(0,0.34,0,0,0.60,0,1,0,2.2); addE(0,0.44,0,-0.10,0.58,0,2,8,1.6); addE(0,0.44,0,0.10,0.58,0,2,8,1.6);
+        addPoly([-0.34,-0.14,0.06,0.28,0.38],[0.10,-0.08,0.04,-0.14,0.08],null,false,1,0,1.6);
+      }else{ // 大暑：九瓣盛放夏荷+大荷叶
+        simOsc=true;
+        const px=[],py=[],pz=[];for(let i=0;i<16;i++){const a=i/16*6.283;px.push(Math.cos(a)*0.62);py.push(0.32);pz.push(Math.sin(a)*0.62);}addPoly(px,py,pz,true,0,0,1.6);
+        [[0,0.66,1],[-0.42,0.6,1],[0.42,0.6,1],[-0.82,0.54,0],[0.82,0.54,0],[-1.18,0.46,0],[1.18,0.46,0]].forEach(([a,L,c])=>{
+          const sa=Math.sin(a),ca=Math.cos(a),W=L*0.28;
+          addPoly([0,sa*L*0.5-ca*W,sa*L,sa*L*0.5+ca*W,0],[0.28,0.28-ca*L*0.5-sa*W,0.28-ca*L,0.28-ca*L*0.5+sa*W,0.28],null,false,c,16,2);
+        });
+      }
+    }else if(tpl==='autumn_moon'){
+      simOsc=true;
+      if(v===0){ // 立秋：一叶知秋·三裂梧桐叶
+        addPoly([0,-0.24,-0.54,-0.46,-0.22,-0.18,0,0.18,0.22,0.46,0.54,0.24,0],[0.26,0.22,0.04,-0.16,-0.14,-0.34,-0.58,-0.34,-0.14,-0.16,0.04,0.22,0.26],null,false,0,0,2.2);
+        addE(0,0.26,0,0.03,0.56,0,1,0,2); addE(0,0.22,0,0,-0.50,0,2,0,1.4); addE(0,0.14,0,-0.44,-0.04,0,2,0,1.4); addE(0,0.14,0,0.44,-0.04,0,2,0,1.4);
+      }else if(v===1){ // 处暑：江南乌篷小舟+银河
+        addPoly([-0.58,-0.34,0.34,0.58,0.42,-0.42,-0.58],[0.14,0.28,0.28,0.12,0.38,0.38,0.14],null,false,0,0,2.2);
+        addPoly([-0.24,-0.18,0.18,0.24],[0.24,-0.04,-0.04,0.24],null,false,1,0,2);
+        addE(-0.56,0.12,0,-0.56,0.26,0,3,8,2.2); addE(0.32,0.24,0,0.58,0.48,0,2,8,1.8);
+        for(let i=0;i<150;i++){const s=(Math.random()*2-1)*0.86;addPt(s,-0.32+s*0.28+(Math.random()-0.5)*0.16,-0.24,i%4===0?3:1,1,0.85);}
+      }else{ // 白露：蒹葭芦苇+高光水晶大露珠
+        const dx=[],dy=[];for(let i=0;i<20;i++){const t=i/20*6.283;dx.push(0.30*Math.sin(t)*(0.52+0.48*Math.sin(t*0.5)));dy.push(-0.08-0.38*Math.cos(t));}
+        addPoly(dx,dy,null,true,0,0,2.2); addPoly([-0.12,-0.16,-0.14,-0.08],[-0.02,0.08,0.16,0.22],null,false,3,0,2);
+        [-0.48,0.48].forEach(rx=>{addPoly([rx,rx*0.92,rx*0.84],[0.56,0.10,-0.42],null,false,1,8,1.8);});
+      }
+    }else if(tpl==='autumn_leaves'){
+      simOsc=true;
+      if(v===0){ // 秋分：鎏金扇形银杏叶
+        addPoly([0,-0.2,-0.46,-0.58,-0.44,-0.18,0,0.18,0.44,0.58,0.46,0.2,0],[0.22,0.06,-0.14,-0.34,-0.48,-0.46,-0.26,-0.46,-0.48,-0.34,-0.14,0.06,0.22],null,false,0,0,2.2);
+        addE(0,0.22,0,0.04,0.54,0,1,0,2);
+      }else if(v===1){ // 寒露：东篱十六瓣秋菊
+        for(let i=0;i<16;i++){const a=i/16*6.283,L=(i&1)?0.44:0.56,ca=Math.cos(a),sa=Math.sin(a);addE(ca*0.10,-0.06+sa*0.10,0,ca*L,-0.06+sa*L,0,i&1?1:0,16,2.0);}
+        const cx=[],cy=[];for(let i=0;i<12;i++){const a=i/12*6.283;cx.push(Math.cos(a)*0.12);cy.push(-0.06+Math.sin(a)*0.12);}addPoly(cx,cy,null,true,3,0,2);
+      }else{ // 霜降：五角锯齿红枫叶
+        addPoly([0,-0.1,-0.38,-0.26,-0.58,-0.3,-0.22,-0.12,0,0.12,0.22,0.3,0.58,0.26,0.38,0.1,0],[0.26,0.24,0.28,0.08,-0.06,-0.18,-0.42,-0.28,-0.58,-0.28,-0.42,-0.18,-0.06,0.08,0.28,0.24,0.26],null,false,0,0,2.2);
+        addE(0,0.26,0,0.03,0.54,0,1,0,2); addE(0,0.22,0.03,0,-0.50,0.04,2,0,1.4);
+      }
+    }else if(tpl==='winter_frost'){
+      simOsc=true;
+      if(v===0){ // 立冬：围炉煮茶·中式提梁茶壶
+        const bx=[],by=[];for(let i=0;i<18;i++){const a=i/18*6.283;bx.push(Math.cos(a)*0.36);by.push(0.14+Math.sin(a)*0.26);}addPoly(bx,by,null,true,0,0,2.2);
+        const hx=[],hy=[];for(let i=0;i<=12;i++){const a=-3.14+i/12*3.14;hx.push(Math.cos(a)*0.30);hy.push(-0.08+Math.sin(a)*0.32);}addPoly(hx,hy,null,false,1,0,2);
+        addPoly([0.34,0.50,0.56],[0.14,0.02,-0.12],null,false,0,0,2.2);
+        addPoly([0.56,0.60,0.54,0.58],[-0.18,-0.32,-0.44,-0.56],null,false,3,8,1.5);
+      }else if(v===1){ // 小雪：江南双层飞檐雪亭
+        addPoly([-0.58,-0.30,0,0.30,0.58],[-0.02,-0.10,-0.24,-0.10,-0.02],null,false,0,0,2.2);
+        addPoly([-0.40,-0.20,0,0.20,0.40],[-0.26,-0.34,-0.52,-0.34,-0.26],null,false,1,0,2.2);
+        addE(0,-0.52,0,0,-0.64,0,3,0,2);
+        [-0.30,-0.12,0.12,0.30].forEach(px=>addE(px,-0.06,0,px,0.44,0,0,0,1.8));
+        addE(-0.44,0.44,0,0.44,0.44,0,2,0,2);
+      }else{ // 大雪：巨型六角冰晶雪花
+        const hx=[],hy=[];for(let i=0;i<6;i++){const a=i*1.0472;hx.push(Math.cos(a)*0.16);hy.push(-0.06+Math.sin(a)*0.16);}addPoly(hx,hy,null,true,3,0,2);
+        for(let arm=0;arm<6;arm++){const a=arm*1.0472,ca=Math.cos(a),sa=Math.sin(a);addE(ca*0.16,-0.06+sa*0.16,0,ca*0.62,-0.06+sa*0.62,0,0,0,2.2);
+          [0.32,0.48].forEach((bp,bi)=>{for(const sd of [-1,1]){const ba=a+sd*1.0472,L=bi?0.14:0.20;addE(ca*bp,-0.06+sa*bp,0,ca*bp+Math.cos(ba)*L,-0.06+sa*bp+Math.sin(ba)*L,0.03*sd,2,0,1.5);}});}
+      }
+    }else{
+      simOsc=true;
+      for(let i=0;i<120;i++){const a=i/120*18.84,r=0.58+Math.random()*0.2;addPt(Math.cos(a)*r,(Math.random()-0.5)*0.76,Math.sin(a)*r,1,33,0.85);}
+      if(v===0){ // 冬至：八角暖金团圆宫灯
+        const ox=[],oy=[];for(let i=0;i<8;i++){const a=(i+0.5)*0.7854;ox.push(Math.cos(a)*0.38);oy.push(-0.06+Math.sin(a)*0.38);}addPoly(ox,oy,null,true,0,0,2.2);addE(0,-0.62,0,0,-0.44,0,0,0,1.8);addE(0,0.32,0,0,0.58,0,0,8,1.8);
+      }else if(v===1){ // 小寒：岁寒迎客古松
+        addPoly([-0.14,-0.08,0.04,-0.02,0.06],[0.52,0.24,0.00,-0.22,-0.44],null,false,2,0,2.4);
+        [[-0.22,-0.16,0.28],[0.24,-0.02,0.32],[0.02,-0.42,0.24]].forEach(([cx,cy,w])=>{addPoly([cx-w,cx-w*0.5,cx,cx+w*0.5,cx+w],[cy,cy-0.10,cy-0.14,cy-0.10,cy],null,true,0,0,2);});
+      }else{ // 大寒：踏雪寻梅
+        addPoly([-0.48,-0.20,0.04,0.28,0.46],[0.32,0.14,0.02,-0.18,-0.34],null,false,2,0,1.8);
+        [[-0.28,-0.14,0.13],[0.02,0,0.17],[0.30,-0.22,0.14],[0.26,0.14,0.12]].forEach(([fx,fy,fr])=>{const px=[],py=[];for(let k=0;k<10;k++){const a=k/10*6.283,r=k&1?fr*0.55:fr;px.push(fx+Math.cos(a)*r);py.push(fy+Math.sin(a)*r);}addPoly(px,py,null,true,0,0,2);});
+      }
+    }
+    // Weather 3D Canvas Previews
+    if(tpl.startsWith('wx_')){
+      cloud3D=[]; edges3D=[]; simOsc=true;
+      const puff=(cx,cy,rx,ry,n,c0,c1)=>{for(let i=0;i<n;i++){const u=Math.random()*2-1,th=Math.random()*6.283,r=Math.cbrt(Math.random()),sr=Math.sqrt(Math.max(0,1-u*u));addPt(cx+r*sr*Math.cos(th)*rx,cy+r*u*ry,r*sr*Math.sin(th)*0.22,u<-0.15?c1:c0,3,0.95);}};
+      if(tpl==='wx_sunny_day'){
+        simOsc=false;
+        for(let i=0;i<260;i++){const a=Math.random()*6.283,r=Math.sqrt(Math.random())*0.30;addPt(Math.cos(a)*r,-0.06+Math.sin(a)*r,(Math.random()-0.5)*0.22,r<0.18?3:0,3,1.1);}
+        for(let i=0;i<12;i++){const a=i/12*6.283,r1=(i&1)?0.50:0.66;addE(Math.cos(a)*0.33,-0.06+Math.sin(a)*0.33,0,Math.cos(a)*r1,-0.06+Math.sin(a)*r1,0,i&1?1:0,64,2);}
+      }else if(tpl==='wx_clear_night'){
+        const ox=[],oy=[];for(let i=0;i<18;i++){const a=-1.2+i/17*2.4+3.14;ox.push(Math.cos(a)*0.45+0.04);oy.push(-0.10+Math.sin(a)*0.45);}addPoly(ox,oy,null,false,2,0,2.2);
+        for(let i=0;i<220;i++){const px=Math.random()*0.84-0.46,py=Math.random()*0.96-0.58;if((px-0.04)**2+(py+0.10)**2<=0.20&&(px-0.22)**2+(py+0.15)**2>=0.12)addPt(px,py,0,2,3,1);}
+        for(let i=0;i<140;i++){const s=Math.random()*1.6-0.8;addPt(s,-0.22+s*0.3+(Math.random()-0.5)*0.4,-0.2,i%3===0?3:1,33,0.85);}
+      }else if(tpl==='wx_cloudy'){
+        puff(-0.24,0.02,0.32,0.21,120,0,1); puff(0.04,-0.09,0.36,0.26,150,0,3); puff(0.32,0.04,0.29,0.19,110,1,0);
+      }else if(tpl==='wx_rain'||tpl==='wx_thunderstorm'||tpl==='wx_snow'){
+        puff(-0.26,-0.24,0.31,0.19,110,1,0); puff(0.02,-0.35,0.36,0.23,150,0,2); puff(0.30,-0.22,0.28,0.18,100,1,0);
+        if(tpl==='wx_thunderstorm')addPoly([0.06,-0.12,0.05,-0.10,0.02],[-0.14,0.08,0.10,0.36,0.44],null,false,2,64,2.4);
+      }else{
+        [-0.32,-0.10,0.12,0.30].forEach((wy,r)=>{const sx=[],sy=[];for(let i=0;i<12;i++){const u=i/11;sx.push(-0.62+u*1.24);sy.push(wy+Math.sin(u*5.5+r)*0.08);}addPoly(sx,sy,null,false,r&1?0:2,8,2);});
+        for(let i=0;i<220;i++)addPt(Math.random()*1.5-0.75,Math.random()*0.86-0.44,(Math.random()-0.5)*0.3,i%3===0?2:0,9,0.85);
+      }
+    }
+  }
+  const n=8;
+  for(let i=0;i<n;i++){const ls=(i&1);amb3D.push({x:ls?(18+Math.random()*70):(272+Math.random()*70),y:(i+0.5)*(360/n),z:Math.random()*1.4-0.7,ph:Math.random()*6.28,vx:0,vy:12+Math.random()*6});}
+}
+
+function drawCrystalSnow(ctx,x,y,r,col,a){
+  ctx.save(); ctx.translate(x,y); ctx.strokeStyle=col; ctx.globalAlpha=a; ctx.lineWidth=1.2;
+  for(let i=0;i<6;i++){
+    const ang=i*1.0472, ca=Math.cos(ang), sa=Math.sin(ang);
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(ca*r,sa*r); ctx.stroke();
+    const bx=ca*r*0.58, by=sa*r*0.58;
+    ctx.beginPath(); ctx.moveTo(bx,by); ctx.lineTo(bx+Math.cos(ang+0.7)*r*0.35,by+Math.sin(ang+0.7)*r*0.35);
+    ctx.moveTo(bx,by); ctx.lineTo(bx+Math.cos(ang-0.7)*r*0.35,by+Math.sin(ang-0.7)*r*0.35); ctx.stroke();
+  }
+  ctx.fillStyle='#FFF'; ctx.beginPath(); ctx.arc(0,0,1.4,0,6.283); ctx.fill(); ctx.restore();
+}
+function drawPetalSprite(ctx,x,y,r,col,a,rot){
+  ctx.save(); ctx.translate(x,y); ctx.rotate(rot); ctx.fillStyle=col; ctx.globalAlpha=a;
+  for(let i=0;i<5;i++){ctx.rotate(1.2566); ctx.beginPath(); ctx.ellipse(0,-r*0.55,r*0.34,r*0.55,0,0,6.283); ctx.fill();}
+  ctx.fillStyle='#FFF'; ctx.beginPath(); ctx.arc(0,0,1.3,0,6.283); ctx.fill(); ctx.restore();
+}
+function drawStarburst(ctx,x,y,r,col,a){
+  ctx.save(); ctx.translate(x,y); ctx.strokeStyle=col; ctx.globalAlpha=a; ctx.lineWidth=1.5;
+  ctx.beginPath(); ctx.moveTo(-r,0); ctx.lineTo(r,0); ctx.moveTo(0,-r); ctx.lineTo(0,r); ctx.stroke();
+  ctx.lineWidth=1; const d=r*0.52; ctx.beginPath(); ctx.moveTo(-d,-d); ctx.lineTo(d,d); ctx.moveTo(-d,d); ctx.lineTo(d,-d); ctx.stroke();
+  ctx.fillStyle='#FFF'; ctx.beginPath(); ctx.arc(0,0,2.2,0,6.283); ctx.fill(); ctx.restore();
+}
+
+function simTriggerFirework(x,y){
+  const cx=x||(80+Math.random()*200), cy=y||(55+Math.random()*85);
+  const rays=[];
+  for(let i=0;i<56;i++){const a=i/56*6.283+(Math.random()-0.5)*0.04, sp=(i%3===0?72+Math.random()*46:138+Math.random()*94);
+    rays.push({x:cx,y:cy,px:cx,py:cy,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,c:i%3===0?recipe.particle_color:recipe.primary});
+  }
+  fw3D.push({age:0,dur:1.78,rays});
+  if(fw3D.length>4)fw3D.shift();
+}
+function simTriggerBlow(){
+  simBlow=2.4;
+  cloud3D.forEach(p=>{const a=Math.random()*6.283, sp=1.5+Math.random()*2.4; p.vx=Math.cos(a)*sp+0.8; p.vy=(Math.random()-0.65)*2.2; p.vz=Math.sin(a)*sp;});
+  rip3D.push({r:0.06,mr:0.9,life:0,ml:1.1});
+}
+function simTriggerLightning(){
+  const pts=[]; let x=110+Math.random()*140, y=10;
+  for(let i=0;i<11;i++){pts.push([x,y]); x+=Math.random()*44-22; y+=26;}
+  bolt3D={t:0,dur:0.42,pts};
+}
+
+function startPreviewLoop(){
+  if(animId)return;
+  const cv=document.getElementById('studioCanvas'), ctx=cv.getContext('2d');
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,360,360);
+  const tick=(ts)=>{
+    animId=requestAnimationFrame(tick);
+    if(!document.getElementById('paneStudio').classList.contains('active'))return;
+    const dt=simLastT?Math.min(0.06,(ts-simLastT)/1000):0.033; simLastT=ts;
+    const t=ts/1000, g=0.45+(recipe.glow/100)*0.8;
+
+    // Frame-to-frame motion trail decay!
+    ctx.globalCompositeOperation='source-over';
+    ctx.fillStyle=recipe.particles.trails?'rgba(0,0,0,0.28)':'rgba(0,0,0,0.68)';
+    ctx.fillRect(0,0,360,360);
+    ctx.globalCompositeOperation='lighter';
+
+    simIntro=Math.min(4.0,simIntro+dt);
+    const introU=Math.max(0,Math.min(1,(simIntro-0.25)/3.35));
+    const introEase=introU*introU*(3-2*introU);
+    simYaw+=(0.20+(recipe.spin_speed||44)/100*0.85)*dt*(simIntro<3.6?1.5:1.0);
+    if(simBlow>0)simBlow=Math.max(0,simBlow-dt);
+    simFxCd-=dt;
+    if(simFxCd<=0&&recipe.motif_mode==='builtin_template'){
+      if(recipe.template==='christmas'){simTriggerFirework(265+Math.random()*35,68+Math.random()*30);simFxCd=4.2;}
+      else if(recipe.template==='spring_festival'){simTriggerFirework(80+Math.random()*200,55+Math.random()*65);simFxCd=2.5;}
+      else if(recipe.template==='spring_rain'&&recipe.variant===2||recipe.template==='wx_thunderstorm'){simTriggerLightning();simFxCd=3.6;}
+      else simFxCd=6.0;
+    }
+
+    // 1. Signature Holographic Perspective Base Rings
+    [[0.72,72,0.55,recipe.primary],[0.54,50,-0.82,recipe.secondary]].forEach(([rad,n,sp,col])=>{
+      for(let i=0;i<n;i++){
+        const a=i/n*6.283+t*sp, pr=proj3D(Math.cos(a)*rad,0.59,Math.sin(a)*rad,1,0,180,192);
+        if(!pr)continue;
+        const w=0.5+0.5*Math.sin(a*3-t*2.4), zb=Math.max(0.25,Math.min(1.1,(1.25-pr.z)*0.65));
+        ctx.fillStyle=col; ctx.globalAlpha=Math.min(1,w*zb*g*0.85);
+        ctx.beginPath(); ctx.arc(pr.x,pr.y,pr.z<0?2.0:1.2,0,6.283); ctx.fill();
+      }
+    });
+    rip3D=rip3D.filter(rp=>{
+      rp.life+=dt; if(rp.life>=rp.ml)return false;
+      const u=rp.life/rp.ml, rad=0.05+(rp.mr-0.05)*(1-(1-u)*(1-u));
+      ctx.fillStyle=recipe.primary; ctx.globalAlpha=(1-u)*(1-u)*g;
+      for(let k=0;k<36;k++){const a=k/36*6.283, pr=proj3D(Math.cos(a)*rad,0.59,Math.sin(a)*rad,1,0,180,192);if(pr)ctx.fillRect(pr.x,pr.y,1.6,1.6);}
+      return true;
+    });
+
+    // 2. 3D Glowing Structural Contours + Point-Cloud Sculpture / Doodle / Pixel Art
+    const effY=simOsc?(Math.sin(simYaw*1.4)*0.45):simYaw;
+    const cy=Math.cos(effY), sy=Math.sin(effY), cy2=Math.cos(-simYaw*1.35), sy2=Math.sin(-simYaw*1.35);
+    const lb=1+0.08*Math.sin(t*1.5), coal=simBlow>0&&simBlow<1.55;
+    if(recipe.motif_mode==='neon_doodle'){
+      const pts=recipe.doodle.pts||[];
+      if(!pts.length){drawStarburst(ctx,180,170,22,recipe.primary,0.95);}
+      else{
+        let px=0,py=0,has=false; ctx.lineCap='round';
+        pts.forEach(p=>{
+          const x=40+(p[0]*280)/255+Math.cos(t*1.3)*4, y=40+(p[1]*280)/255+Math.sin(t*2)*6, col=BRUSH_COLORS[p[2]%8];
+          if(p[3]===1||!has){ctx.fillStyle=col;ctx.globalAlpha=0.9*g;ctx.beginPath();ctx.arc(x,y,3.5,0,6.283);ctx.fill();}
+          else{
+            ctx.strokeStyle=col; ctx.globalAlpha=0.35*g; ctx.lineWidth=7; ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x,y);ctx.stroke();
+            ctx.strokeStyle='#FFF8EE'; ctx.globalAlpha=0.95; ctx.lineWidth=1.8; ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(x,y);ctx.stroke();
+          }
+          px=x;py=y;has=true;
+        });
+      }
+    }else if(recipe.motif_mode==='pixel_art'){
+      const pal=recipe.pixel.palette||[], dat=recipe.pixel.data||'', sw=Math.sin(t*1.15)*0.28, scy=Math.cos(sw), ssy=Math.sin(sw);
+      let any=false;
+      for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+        const idx=parseInt(dat[y*32+x]||'0',16); if(!idx)continue; any=true;
+        const pr=proj3D((x-15.5)*(1.18/32),(y-15.5)*(1.18/32)-0.08,0,scy,ssy,180,192);
+        if(!pr)continue;
+        ctx.fillStyle=pal[idx]||recipe.primary; ctx.globalAlpha=0.85*g;
+        ctx.beginPath(); ctx.arc(pr.x,pr.y,2.8,0,6.283); ctx.fill();
+      }
+      if(!any)drawStarburst(ctx,180,170,22,recipe.primary,0.95);
+    }else{
+      ctx.lineCap='round';
+      for(let i=0;i<edges3D.length;i++){
+        const e=edges3D[i];
+        const uc=(e.fl&64)?1:((e.fl&32)?cy2:cy), us=(e.fl&64)?0:((e.fl&32)?sy2:sy);
+        let x0=e.x0,y0=e.y0,z0=e.z0,x1=e.x1,y1=e.y1,z1=e.z1;
+        if(e.fl&16){x0*=lb;z0*=lb;x1*=lb;z1*=lb;} if(e.fl&8){x1+=0.045*Math.sin(t*3.4);}
+        const p0=proj3D(x0,y0,z0,uc,us,180,192), p1=proj3D(x1,y1,z1,uc,us,180,192); if(!p0||!p1)continue;
+        ctx.strokeStyle=slotCol(e.c); ctx.globalAlpha=Math.min(1,0.88*g); ctx.lineWidth=e.tk;
+        ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.lineTo(p1.x,p1.y); ctx.stroke();
+      }
+      for(let i=0;i<cloud3D.length;i++){
+        const p=cloud3D[i];
+        if(simBlow>0){
+          if(!coal){p.ox+=p.vx*dt;p.oy+=p.vy*dt;p.oz+=p.vz*dt;const dr=Math.max(0,1-1.6*dt);p.vx*=dr;p.vy*=dr;p.vz*=dr;}
+          else{const pl=Math.min(1,4.4*dt);p.ox-=p.ox*pl;p.oy-=p.oy*pl;p.oz-=p.oz*pl;}
+        }else{p.ox=p.oy=p.oz=0;}
+        let x=p.hx+p.ox, y=p.hy+p.oy, z=p.hz+p.oz;
+        if(simIntro<4.0){
+          const hn=Math.max(0,Math.min(1,(0.62-p.hy)/1.36)), lu=(introEase-hn*0.78)/0.22;
+          if(lu<=0)continue;
+          if(lu<1){const iv=1-lu, i2=iv*iv, sw=i2*4.2, cs=Math.cos(sw), ss=Math.sin(sw), sr=1+i2*0.42; const nx=(x*cs+z*ss)*sr; z=(-x*ss+z*cs)*sr; x=nx; y+=i2*0.18;}
+        }
+        if(p.fl&16){x*=lb;z*=lb;y-=(lb-1)*0.25;}
+        if(p.fl&8){x+=0.045*Math.sin(t*3.6+y*5+p.ph);}
+        const uc=(p.fl&64)?1:((p.fl&32)?cy2:cy), us=(p.fl&64)?0:((p.fl&32)?sy2:sy);
+        const pr=proj3D(x,y,z,uc,us,180,192); if(!pr)continue;
+        const zn=Math.max(0,Math.min(1,(0.65-pr.z)/1.30));
+        const zb=0.20+1.04*zn*zn;
+        const tw=0.62+0.38*Math.sin(t*4.8+p.ph);
+        ctx.fillStyle=slotCol(p.c); ctx.globalAlpha=Math.min(1,p.w*zb*tw*g*0.88);
+        const sz=(pr.z<-0.18||((p.fl&2)&&pr.z<0.06))?2.4:1.15;
+        ctx.beginPath(); ctx.arc(pr.x,pr.y,sz,0,6.283); ctx.fill();
+      }
+      if(recipe.template==='christmas'){
+        const ap=proj3D(0,-0.74,0,1,0,180,192);
+        if(ap)drawStarburst(ctx,ap.x,ap.y,12+3*Math.sin(t*3.8),recipe.particle_color,1);
+      }
+    }
+
+    // 3. Fine Ambient Sprites (6-pt crystal snowflakes, 5-petal blossoms, fireflies, rain)
+    const sh=recipe.motif_mode==='builtin_template'
+      ?(recipe.template==='christmas'||recipe.template==='winter_frost'||recipe.template==='wx_snow'?'snow':recipe.template==='spring_blossom'||recipe.template==='autumn_leaves'?'petal':recipe.template==='spring_rain'||recipe.template==='wx_rain'||recipe.template==='wx_thunderstorm'?'meteor':recipe.template==='summer_lotus'||recipe.template==='wx_sunny_day'?'firefly':'star')
+      :recipe.particles.shape;
+    amb3D.forEach(a=>{
+      const sp=0.45+(recipe.particles.speed||48)/65;
+      const px=a.x, py=a.y;
+      if(sh==='meteor'){a.x-=24*sp*dt; a.y+=145*sp*dt; if(a.y>290){a.y=10;a.x=30+Math.random()*300;if(Math.random()<0.3)rip3D.push({r:0.04,mr:0.32,life:0,ml:1.0});}}
+      else if(sh==='firefly'){a.x+=(a.vx+Math.sin(t*1.5+a.ph)*16)*dt;a.y+=(Math.cos(t*1.2+a.ph)*14)*dt;if(a.x<20||a.x>340)a.vx=-a.vx;}
+      else if(sh==='snow'){a.x+=Math.sin(t*0.85+a.ph)*2.0*dt; a.y+=a.vy*dt; if(a.y>368){a.y=-14;a.x=(Math.random()<0.5)?(24+Math.random()*90):(246+Math.random()*90);}}
+      else{a.x+=(a.vx+Math.sin(t*2+a.ph)*(recipe.particles.wind||40)*0.3)*dt; a.y+=(recipe.particles.motion==='rise'?-a.vy:a.vy)*sp*dt; if(a.y>368){a.y=-8;a.x=Math.random()*360;}if(a.y<-12){a.y=364;a.x=Math.random()*360;}}
+      const zb=0.45+(a.z+0.8)*0.42;
+      if(sh==='snow')drawCrystalSnow(ctx,a.x,a.y,a.z>0?8.2:5.8,recipe.particle_color,zb*g*0.95);
+      else if(sh==='petal')drawPetalSprite(ctx,a.x,a.y,5.5,recipe.primary,zb*g*0.9,t*1.6+a.ph);
+      else if(sh==='meteor'){ctx.strokeStyle=recipe.primary;ctx.globalAlpha=0.75*g;ctx.lineWidth=1.4;ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(a.x,a.y);ctx.stroke();}
+      else if(sh==='firefly'){const pl=0.25+0.75*Math.pow(0.5+0.5*Math.sin(t*2.8+a.ph),2);ctx.fillStyle=recipe.particle_color;ctx.globalAlpha=pl*g;ctx.beginPath();ctx.arc(a.x,a.y,3.2,0,6.283);ctx.fill();}
+      else drawStarburst(ctx,a.x,a.y,5,recipe.particle_color,zb*g*0.8);
+    });
+
+    // 4. 48-Ray Starburst Fireworks + Lightning
+    fw3D=fw3D.filter(b=>{
+      b.age+=dt; if(b.age>=b.dur)return false;
+      const pr=b.age/b.dur, fd=Math.min(1,(1-pr)*(1-pr)*g*1.45), dr=Math.max(0,1-2.35*dt);
+      ctx.lineWidth=1.45;
+      b.rays.forEach(r=>{
+        r.px=r.x; r.py=r.y; r.x+=r.vx*dt; r.y+=r.vy*dt; r.vx*=dr; r.vy=r.vy*dr+28*dt;
+        ctx.strokeStyle=r.c; ctx.globalAlpha=fd; ctx.beginPath(); ctx.moveTo(r.px,r.py); ctx.lineTo(r.x,r.y); ctx.stroke();
+      });
+      return true;
+    });
+    if(bolt3D){
+      bolt3D.t+=dt;
+      if(bolt3D.t>=bolt3D.dur)bolt3D=null;
+      else{
+        ctx.strokeStyle='#E9D5FF'; ctx.globalAlpha=(1-bolt3D.t/bolt3D.dur)*1.2; ctx.lineWidth=2.4;
+        ctx.beginPath(); bolt3D.pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y)); ctx.stroke();
+      }
+    }
+
+    // KaiTi calligraphy exhibition footer (matching AMOLED stage)
+    ctx.globalCompositeOperation='source-over';
+    ctx.globalAlpha=0.82; ctx.fillStyle='#FFF8EB';
+    ctx.font='400 16px KaiTi,STKaiti,serif';
+    ctx.textAlign='center';
+    ctx.fillText(recipe.greeting||recipe.name,180,348);
+    ctx.textAlign='start';
+  };
+  animId=requestAnimationFrame(tick);
+}
+
+initStudioControls();
+refresh();
+setInterval(refresh,8000);
+</script>
+</body>
+</html>
