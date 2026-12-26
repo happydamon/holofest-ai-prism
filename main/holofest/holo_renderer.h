@@ -16,6 +16,26 @@ namespace holofest {
 //   particles + 8-slot jewel palette + faceted 5-point golden apex star + 3D tumbling crystal snow!
 class HoloRenderer {
 public:
+    enum class SceneMode : uint8_t {
+        kFestival = 0,
+        kWeather = 1,
+        kClock = 2,
+        kPet = 3,
+    };
+
+    enum class PetEmotion : uint8_t {
+        kNeutral = 0,
+        kListening,
+        kSpeaking,
+        kHappy,
+        kLoving,
+        kSurprised,
+        kThinking,
+        kSad,
+        kAngry,
+        kSleepy,
+    };
+
     static constexpr int kWidth = 384;   // Native 1:1 horizontal span (x = 48..432 on 480x480)
     static constexpr int kHeight = 456;  // Full-prism vertical span (y = 12..468 on 480x480)
     static constexpr int kSize = kWidth;
@@ -42,6 +62,16 @@ public:
 
     void Configure(const SceneRecipe& recipe);
     void ConfigureWeather(WeatherCondition cond, bool reset_intro = true);
+    void ConfigureClock(bool reset_intro = true);
+    void ConfigurePet(PetEmotion emotion, bool reset_intro = true);
+    void SetPetEmotion(PetEmotion emotion, bool voice_speaking = false);
+    SceneMode ActiveSceneMode() const { return scene_mode_; }
+    PetEmotion ActivePetEmotion() const { return pet_emotion_; }
+
+    static PetEmotion ParsePetEmotion(const char* emotion_str);
+    static const char* PetEmotionNameZh(PetEmotion emo);
+    static PetEmotion NextPetEmotion(PetEmotion cur, int delta);
+
     void ClearBuffer();
     void TriggerEffect(EffectType effect, int64_t now_ms);
     void TriggerEffectAt(EffectType effect, int64_t now_ms, float fx, float fy, bool has_pos);
@@ -204,6 +234,14 @@ private:
     void BuildWinterFrost(uint8_t variant);
     void BuildWinterLantern(uint8_t variant);
     void BuildWeatherScene(WeatherCondition cond);
+    void BuildClockScene();
+    void BuildPetScene();
+
+    void DrawNeonStroke(float x0, float y0, float x1, float y1, int r, int g, int b, float radius);
+    void DrawBevelNeonDigit(float ox, float oy, float w, float h, int digit, int r, int g, int b,
+                            bool thick);
+    void RenderClockScene(float t_sec, int cx, int cy, float gain);
+    void RenderPetScene(float dt_sec, float t_sec, int cx, int cy, float gain, int64_t now_ms);
 
     void InitAmbientPool();
     void RespawnAmbient(AmbientItem& it, bool initial_scatter);
@@ -238,8 +276,20 @@ private:
     LightningState lightning_{};
 
     SceneRecipe recipe_{};
+    SceneMode scene_mode_ = SceneMode::kFestival;
     bool weather_mode_ = false;
     WeatherCondition weather_cond_ = WeatherCondition::kSunnyDay;
+    PetEmotion pet_emotion_ = PetEmotion::kNeutral;
+    PetEmotion pet_override_emo_ = PetEmotion::kNeutral;
+    int64_t pet_override_until_ms_ = 0;
+    bool pet_speaking_mouth_ = false;
+    float pet_blink_timer_ = 2.6f;
+    float pet_blink_phase_ = 0.0f;
+    float pet_gaze_x_ = 0.0f;
+    float pet_gaze_y_ = 0.0f;
+    float pet_gaze_tx_ = 0.0f;
+    float pet_gaze_ty_ = 0.0f;
+    float pet_gaze_timer_ = 2.0f;
     int cloud_count_ = 0;
     int edge_count_ = 0;
     int ambient_count_ = 12;

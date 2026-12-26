@@ -28,6 +28,7 @@ constexpr const char* kKeyCustomDay = "cday_day";
 constexpr const char* kKeyCustomName = "cday_name";
 constexpr const char* kKeyDispMode = "disp_mode";
 constexpr const char* kKeyAltSec = "alt_sec";
+constexpr const char* kKeyVoicePet = "vpet_on";
 constexpr const char* kKeyWxCity = "wx_city";
 constexpr const char* kKeyWxLat = "wx_lat";
 constexpr const char* kKeyWxLon = "wx_lon";
@@ -56,7 +57,9 @@ void HoloFestConfig::Sanitize(HoloFestSettings& s) {
         s.custom_day_name.resize(36);
     }
     if (s.display_mode != "festival" && s.display_mode != "weather" &&
-        s.display_mode != "alternate") {
+        s.display_mode != "clock" && s.display_mode != "pet" &&
+        s.display_mode != "alternate" && s.display_mode != "cycle_all" &&
+        s.display_mode != "cycle_full") {
         s.display_mode = "festival";
     }
     s.alternate_interval_sec = std::clamp(s.alternate_interval_sec, 10, 3600);
@@ -91,6 +94,7 @@ void HoloFestConfig::Load() {
     s.custom_day_name = nvs.GetString(kKeyCustomName, "纪念日");
     s.display_mode = nvs.GetString(kKeyDispMode, "festival");
     s.alternate_interval_sec = nvs.GetInt(kKeyAltSec, 30);
+    s.voice_pet_enabled = nvs.GetBool(kKeyVoicePet, true);
     s.weather_city = nvs.GetString(kKeyWxCity, "北京");
     s.weather_lat = static_cast<double>(nvs.GetInt(kKeyWxLat, 399042)) / 10000.0;
     s.weather_lon = static_cast<double>(nvs.GetInt(kKeyWxLon, 1164074)) / 10000.0;
@@ -123,6 +127,7 @@ void HoloFestConfig::PersistLocked(const HoloFestSettings& s) {
     nvs.SetString(kKeyCustomName, s.custom_day_name);
     nvs.SetString(kKeyDispMode, s.display_mode);
     nvs.SetInt(kKeyAltSec, s.alternate_interval_sec);
+    nvs.SetBool(kKeyVoicePet, s.voice_pet_enabled);
     nvs.SetString(kKeyWxCity, s.weather_city);
     nvs.SetInt(kKeyWxLat, static_cast<int32_t>(s.weather_lat * 10000.0));
     nvs.SetInt(kKeyWxLon, static_cast<int32_t>(s.weather_lon * 10000.0));
@@ -233,6 +238,14 @@ HoloFestSettings HoloFestConfig::UpdateDisplayMode(const std::string& display_mo
     Settings nvs(kNamespace, true);
     nvs.SetString(kKeyDispMode, settings_.display_mode);
     nvs.SetInt(kKeyAltSec, settings_.alternate_interval_sec);
+    return settings_;
+}
+
+HoloFestSettings HoloFestConfig::UpdateVoicePetEnabled(bool enabled) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    settings_.voice_pet_enabled = enabled;
+    Settings nvs(kNamespace, true);
+    nvs.SetBool(kKeyVoicePet, settings_.voice_pet_enabled);
     return settings_;
 }
 

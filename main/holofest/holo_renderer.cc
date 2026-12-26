@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -1676,116 +1677,305 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
         }
     };
 
+    // Helper: crisp iconic cumulus cloud silhouette (glowing contour outline + soft volumetric interior!)
+    auto addIconCloud = [&](float cx, float cy, float cz, float sc, uint8_t outline_col,
+                            uint8_t fill_col, uint8_t hi_col) {
+        // Classic unmistakable flat-bottom 3-dome cumulus cloud contour (26 smooth vertices)
+        float ox[26], oy[26], oz[26];
+        int n = 0;
+        // Bottom flat base: left -> right
+        ox[n] = cx - 0.44f * sc; oy[n] = cy + 0.14f * sc; oz[n] = cz; ++n;
+        ox[n] = cx + 0.44f * sc; oy[n] = cy + 0.14f * sc; oz[n] = cz; ++n;
+        // Right puff arc (bottom-right up to right shoulder)
+        for (int i = 0; i <= 6; ++i) {
+            const float a = 0.50f * kPi - (static_cast<float>(i) / 6.0f) * (1.28f * kPi);
+            ox[n] = cx + (0.34f + std::cos(a) * 0.21f) * sc;
+            oy[n] = cy + (-0.01f + std::sin(a) * 0.16f) * sc;
+            oz[n] = cz;
+            ++n;
+        }
+        // Tall central cumulus dome (right shoulder over apex to left shoulder)
+        for (int i = 0; i <= 8; ++i) {
+            const float a = -0.16f * kPi - (static_cast<float>(i) / 8.0f) * (0.82f * kPi);
+            ox[n] = cx + (0.02f + std::cos(a) * 0.30f) * sc;
+            oy[n] = cy + (-0.11f + std::sin(a) * 0.27f) * sc;
+            oz[n] = cz;
+            ++n;
+        }
+        // Left puff arc (left shoulder down to bottom-left)
+        for (int i = 0; i <= 6; ++i) {
+            const float a = -0.78f * kPi - (static_cast<float>(i) / 6.0f) * (0.72f * kPi);
+            ox[n] = cx + (-0.33f + std::cos(a) * 0.22f) * sc;
+            oy[n] = cy + (-0.01f + std::sin(a) * 0.16f) * sc;
+            oz[n] = cz;
+            ++n;
+        }
+        AddPoly3D(ox, oy, oz, n, true, outline_col, kFlagBright, 250, 1);
+        // Subtle 3D rim depth line slightly behind front outline
+        for (int i = 0; i < n; ++i) oz[i] = cz - 0.10f * sc;
+        AddPoly3D(ox, oy, oz, n, true, fill_col, 0, 175, 0);
+
+        // Soft luminous puff fill strictly inside the 3 cloud domes
+        addCloudPuff(cx - 0.30f * sc, cy - 0.01f * sc, cz, 0.22f * sc, 0.15f * sc, 0.14f * sc, 95,
+                     fill_col, hi_col);
+        addCloudPuff(cx + 0.02f * sc, cy - 0.12f * sc, cz + 0.02f * sc, 0.29f * sc, 0.23f * sc,
+                     0.18f * sc, 155, fill_col, hi_col);
+        addCloudPuff(cx + 0.31f * sc, cy - 0.01f * sc, cz, 0.21f * sc, 0.15f * sc, 0.14f * sc, 90,
+                     fill_col, hi_col);
+    };
+
     switch (cond) {
         case WeatherCondition::kSunnyDay: {
-            oscillate_yaw_ = false;
-            for (int i = 0; i < 640; ++i) {
+            // Harmonious radiant 3D golden sun: glowing core + clean circular corona + 12 balanced sculpted light beams!
+            oscillate_yaw_ = true;
+            constexpr float cy = -0.07f;
+            // 1. Rich luminous 3D solar sphere (incandescent white-gold core -> radiant amber surface)
+            for (int i = 0; i < 460; ++i) {
                 const float u = RandRange(-1.0f, 1.0f);
                 const float th = RandRange(0.0f, kTwoPi);
-                const float r = 0.31f * (0.42f + 0.58f * std::sqrt(Rand01()));
+                const float r = 0.27f * (0.35f + 0.65f * std::cbrt(Rand01()));
                 const float sr = std::sqrt(std::max(0.0f, 1.0f - u * u));
-                AddCloudPt(r * sr * std::cos(th), -0.06f + r * u, r * sr * std::sin(th),
-                           (r < 0.19f) ? 3 : ((i % 3 == 0) ? 4 : 0),
-                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 250);
+                AddCloudPt(r * sr * std::cos(th), cy + r * u, r * sr * std::sin(th),
+                           (r < 0.15f) ? 3 : ((r < 0.22f) ? 4 : 0),
+                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 252);
             }
+            // 2. Crisp glowing circular solar corona ring (cohesive halo framing the sun disc!)
+            {
+                constexpr int kRingN = 28;
+                float rx[kRingN], ry[kRingN];
+                for (int i = 0; i < kRingN; ++i) {
+                    const float a = static_cast<float>(i) * (kTwoPi / static_cast<float>(kRingN));
+                    rx[i] = std::cos(a) * 0.30f;
+                    ry[i] = cy + std::sin(a) * 0.30f;
+                }
+                AddPoly3D(rx, ry, nullptr, kRingN, true, 4, kFlagBright | kFlagBreath, 240, 1);
+            }
+            // 3. 12 harmonious sculpted tapered sunbeams (alternating long/short, soft gap from disc, gentle breathing!)
             for (int i = 0; i < 12; ++i) {
-                const float a = static_cast<float>(i) * (kTwoPi / 12.0f);
-                const float r1 = (i & 1) ? 0.50f : 0.66f;
-                AddEdge3D(std::cos(a) * 0.33f, -0.06f + std::sin(a) * 0.33f, 0.0f,
-                          std::cos(a) * r1, -0.06f + std::sin(a) * r1, 0.0f,
-                          (i & 1) ? 1 : 0, kFlagBright | kFlagNoRotate, 245, 1);
-            }
-            for (int ring = 0; ring < 2; ++ring) {
-                const float rr = (ring == 0) ? 0.52f : 0.64f;
-                const float tilt = (ring == 0) ? 0.45f : -0.62f;
-                const float ct = std::cos(tilt), st = std::sin(tilt);
-                for (int i = 0; i < 150; ++i) {
-                    const float a = static_cast<float>(i) * (kTwoPi / 150.0f);
-                    const float lx = std::cos(a) * rr;
-                    const float lz = std::sin(a) * rr;
-                    AddCloudPt(lx * ct, -0.06f + lx * st, lz, ring == 0 ? 4 : 1,
-                               kFlagTwinkle | (ring == 1 ? kFlagRingB : 0) |
-                                   ((i % 5 == 0) ? kFlagLarge : 0),
-                               225);
+                const float a = static_cast<float>(i) * (kTwoPi / 12.0f) - kPi * 0.5f;
+                const float ca = std::cos(a), sa = std::sin(a);
+                const float tx = -sa, ty = ca;
+                const bool primary = ((i & 1) == 0);
+                const float r0 = 0.36f;
+                const float r1 = primary ? 0.60f : 0.49f;
+                const float hw = primary ? 0.032f : 0.022f;
+                // Sculpted diamond-tapered golden ray triangle (base -> luminous tip)
+                const float bx0 = ca * r0 + tx * hw, by0 = cy + sa * r0 + ty * hw;
+                const float bx1 = ca * r0 - tx * hw, by1 = cy + sa * r0 - ty * hw;
+                const float tipx = ca * r1, tipy = cy + sa * r1;
+                const uint8_t col = primary ? 4 : 0;
+                AddEdge3D(bx0, by0, 0.0f, tipx, tipy, 0.0f, col, kFlagBright | kFlagBreath, 242, primary ? 1 : 0);
+                AddEdge3D(bx1, by1, 0.0f, tipx, tipy, 0.0f, col, kFlagBright | kFlagBreath, 242, primary ? 1 : 0);
+                AddEdge3D(bx0, by0, 0.0f, bx1, by1, 0.0f, col, kFlagBright | kFlagBreath, 210, 0);
+                // Soft golden stardust flowing cleanly inside each sunbeam
+                const int pts = primary ? 26 : 16;
+                for (int p = 0; p < pts; ++p) {
+                    const float u = Rand01();
+                    const float r = r0 + u * (r1 - r0);
+                    const float w = hw * (1.0f - u) * RandRange(-0.9f, 0.9f);
+                    AddCloudPt(ca * r + tx * w, cy + sa * r + ty * w, RandRange(-0.03f, 0.03f),
+                               (u < 0.35f) ? 3 : col,
+                               kFlagTwinkle | kFlagBreath | ((p % 4 == 0) ? kFlagLarge : 0),
+                               static_cast<uint8_t>(245 - static_cast<int>(u * 65.0f)));
                 }
             }
             break;
         }
         case WeatherCondition::kClearNight: {
+            // Exact closed geometric crescent moon (zero gap at tips!) + serene twinkling stars!
             oscillate_yaw_ = true;
-            float ox[20], oy[20], ix[16], iy[16];
-            for (int i = 0; i < 20; ++i) {
-                const float a = -1.25f + (static_cast<float>(i) / 19.0f) * 2.50f + kPi;
-                ox[i] = std::cos(a) * 0.46f + 0.04f;
-                oy[i] = -0.10f + std::sin(a) * 0.46f;
+            constexpr float cy = -0.08f;
+            constexpr float R1 = 0.46f;
+            constexpr float R2 = 0.37f;
+            constexpr float d = 0.21f;  // Cutout circle centered at (+d, 0) in local moon coords
+            // Exact circle-circle intersection points: x_int = (R1^2 - R2^2 + d^2)/(2d)
+            const float x_int = (R1 * R1 - R2 * R2 + d * d) / (2.0f * d);
+            const float y_int = std::sqrt(std::max(0.001f, R1 * R1 - x_int * x_int));
+            const float a1_top = std::atan2(y_int, x_int);
+            const float a2_top = std::atan2(y_int, x_int - d);
+            // Romantic -22 deg upward tilt so the crescent cradles the starry night sky
+            const float tilt = -0.38f;
+            const float ct = std::cos(tilt), st = std::sin(tilt);
+            auto rotX = [&](float lx, float ly) { return lx * ct - ly * st + 0.02f; };
+            auto rotY = [&](float lx, float ly) { return cy + lx * st + ly * ct; };
+
+            // Single 100% closed continuous crescent outline polygon (outer arc -> inner arc back to exact tip!)
+            constexpr int kOutN = 22;
+            constexpr int kInN = 18;
+            constexpr int kTotalN = kOutN + kInN;
+            float mx[kTotalN], my[kTotalN];
+            for (int i = 0; i < kOutN; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(kOutN);
+                const float a = a1_top + u * (kTwoPi - 2.0f * a1_top);
+                const float lx = std::cos(a) * R1;
+                const float ly = std::sin(a) * R1;
+                mx[i] = rotX(lx, ly);
+                my[i] = rotY(lx, ly);
             }
-            AddPoly3D(ox, oy, nullptr, 20, false, 2, kFlagBright, 245, 1);
-            for (int i = 0; i < 16; ++i) {
-                const float a = -1.18f + (static_cast<float>(i) / 15.0f) * 2.36f + kPi;
-                ix[i] = std::cos(a) * 0.36f + 0.20f;
-                iy[i] = -0.14f + std::sin(a) * 0.36f;
+            for (int i = 0; i < kInN; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(kInN);
+                const float a = (kTwoPi - a2_top) - u * (kTwoPi - 2.0f * a2_top);
+                const float lx = d + std::cos(a) * R2;
+                const float ly = std::sin(a) * R2;
+                mx[kOutN + i] = rotX(lx, ly);
+                my[kOutN + i] = rotY(lx, ly);
             }
-            AddPoly3D(ix, iy, nullptr, 16, false, 0, kFlagBright, 225, 0);
+            AddPoly3D(mx, my, nullptr, kTotalN, true, 4, kFlagBright, 250, 1);
+
+            // Dense luminous moonlight stardust fill strictly inside the exact same crescent region!
             int added = 0;
-            for (int tries = 0; tries < 2200 && added < 520; ++tries) {
-                const float px = RandRange(-0.46f, 0.38f);
-                const float py = RandRange(-0.58f, 0.38f);
-                const float dx1 = px - 0.04f, dy1 = py + 0.10f;
-                const float dx2 = px - 0.22f, dy2 = py + 0.15f;
-                if (dx1 * dx1 + dy1 * dy1 <= 0.45f * 0.45f &&
-                    dx2 * dx2 + dy2 * dy2 >= 0.35f * 0.35f) {
-                    AddCloudPt(px, py, RandRange(-0.08f, 0.08f),
-                               (added % 4 == 0) ? 3 : ((added % 3 == 0) ? 4 : 0),
-                               kFlagTwinkle | ((added % 4 == 0) ? kFlagLarge : 0) | kFlagBright,
-                               244);
+            for (int tries = 0; tries < 2800 && added < 560; ++tries) {
+                const float lx = RandRange(-R1, x_int);
+                const float ly = RandRange(-R1, R1);
+                const float r1_sq = lx * lx + ly * ly;
+                const float dx2 = lx - d;
+                const float r2_sq = dx2 * dx2 + ly * ly;
+                if (r1_sq <= (R1 - 0.01f) * (R1 - 0.01f) && r2_sq >= (R2 + 0.01f) * (R2 + 0.01f)) {
+                    const bool near_rim = (r1_sq > (R1 - 0.06f) * (R1 - 0.06f));
+                    AddCloudPt(rotX(lx, ly), rotY(lx, ly), RandRange(-0.07f, 0.07f),
+                               near_rim ? 3 : ((added % 3 == 0) ? 4 : 2),
+                               kFlagTwinkle | kFlagBright | ((added % 4 == 0) ? kFlagLarge : 0),
+                               248);
                     ++added;
                 }
             }
-            for (int i = 0; i < 380; ++i) {
-                const float s = RandRange(-0.82f, 0.82f);
-                const float sy = -0.22f + s * 0.30f + RandRange(-0.24f, 0.24f);
-                AddCloudPt(s, sy, RandRange(-0.34f, -0.10f),
-                           (i % 4 == 0) ? 3 : ((i % 3 == 0) ? 7 : ((i & 1) ? 1 : 0)),
-                           kFlagTwinkle | kFlagRingB | ((i % 6 == 0) ? kFlagLarge : 0), 220);
+
+            // 3 delicate 4-point twinkling companion stars nestled in the crescent's hollow!
+            static constexpr float kStarPos[3][3] = {
+                {0.24f, -0.22f, 0.065f},
+                {0.38f, -0.04f, 0.045f},
+                {0.18f,  0.04f, 0.038f},
+            };
+            for (int s = 0; s < 3; ++s) {
+                const float sx = kStarPos[s][0], sy = kStarPos[s][1], sr = kStarPos[s][2];
+                AddEdge3D(sx - sr, sy, 0.04f, sx + sr, sy, 0.04f, 3, kFlagBright | kFlagBreath, 250, 0);
+                AddEdge3D(sx, sy - sr * 1.2f, 0.04f, sx, sy + sr * 1.2f, 0.04f, 3,
+                          kFlagBright | kFlagBreath, 250, 0);
+                AddCloudPt(sx, sy, 0.04f, 4, kFlagTwinkle | kFlagBright | kFlagLarge, 255);
+            }
+            // Subtle distant starry sky dust
+            for (int i = 0; i < 160; ++i) {
+                const float sx = RandRange(-0.76f, 0.76f);
+                const float sy = RandRange(-0.56f, 0.36f);
+                AddCloudPt(sx, sy, RandRange(-0.32f, -0.14f), (i % 3 == 0) ? 3 : ((i & 1) ? 0 : 1),
+                           kFlagTwinkle | kFlagRingB, static_cast<uint8_t>(RandRange(115.0f, 190.0f)));
             }
             break;
         }
         case WeatherCondition::kCloudy: {
+            // Iconic partly-cloudy / overcast: unmistakable outlined 3-dome cumulus cloud + peeking golden sun!
             oscillate_yaw_ = true;
-            for (int i = 0; i < 165; ++i) {
+            // Warm radiant sun disc + 7 crisp golden rays peeking behind upper-right cloud shoulder
+            const float sx = 0.28f, sy = -0.28f, sz = -0.16f;
+            for (int i = 0; i < 150; ++i) {
                 const float a = RandRange(0.0f, kTwoPi);
-                const float r = 0.21f * std::sqrt(Rand01());
-                AddCloudPt(0.32f + std::cos(a) * r, -0.28f + std::sin(a) * r, -0.18f,
-                           (i % 3 == 0) ? 4 : 2,
-                           kFlagTwinkle | kFlagBright | ((i % 3 == 0) ? kFlagLarge : 0), 240);
+                const float r = 0.18f * std::sqrt(Rand01());
+                AddCloudPt(sx + std::cos(a) * r, sy + std::sin(a) * r, sz,
+                           (r < 0.09f) ? 3 : 4, kFlagTwinkle | kFlagBright | kFlagLarge, 248);
             }
-            addCloudPuff(-0.24f, 0.02f, 0.02f, 0.32f, 0.21f, 0.22f, 165, 0, 1);
-            addCloudPuff(0.04f, -0.09f, 0.05f, 0.36f, 0.26f, 0.24f, 210, 0, 3);
-            addCloudPuff(0.32f, 0.04f, 0.00f, 0.29f, 0.19f, 0.20f, 155, 1, 0);
+            for (int k = 0; k < 8; ++k) {
+                const float a = -1.75f + static_cast<float>(k) * 0.44f;
+                AddEdge3D(sx + std::cos(a) * 0.21f, sy + std::sin(a) * 0.21f, sz,
+                          sx + std::cos(a) * 0.32f, sy + std::sin(a) * 0.32f, sz,
+                          4, kFlagBright, 240, 1);
+            }
+            // Secondary soft silver back-cloud on upper-left for 3D depth
+            addIconCloud(-0.22f, -0.16f, -0.18f, 0.58f, 1, 0, 3);
+            // Primary iconic glowing foreground cumulus cloud
+            addIconCloud(0.02f, 0.10f, 0.04f, 1.04f, 3, 0, 3);
             break;
         }
         case WeatherCondition::kRain: {
+            // Unmistakable rain icon: high outlined steel-blue raincloud + 7 bold glowing 3D rain shafts & drops!
             oscillate_yaw_ = true;
-            addCloudPuff(-0.26f, -0.22f, 0.02f, 0.31f, 0.19f, 0.22f, 150, 1, 0);
-            addCloudPuff(0.02f, -0.34f, 0.05f, 0.36f, 0.23f, 0.24f, 200, 0, 2);
-            addCloudPuff(0.30f, -0.21f, 0.00f, 0.28f, 0.18f, 0.20f, 140, 1, 0);
+            addIconCloud(0.0f, -0.28f, 0.02f, 0.96f, 0, 1, 2);
+            // Two staggered rows of bold angled electric-cyan rain streaks + bright water droplets right under cloud
+            static constexpr float kDropX[7] = {-0.34f, -0.20f, -0.06f, 0.08f, 0.22f, 0.36f, -0.12f};
+            static constexpr float kDropY0[7] = {-0.08f, 0.02f, -0.09f, 0.04f, -0.07f, 0.01f, 0.16f};
+            static constexpr float kDropLen[7] = {0.22f, 0.24f, 0.26f, 0.22f, 0.25f, 0.21f, 0.22f};
+            for (int i = 0; i < 7; ++i) {
+                const float x0 = kDropX[i], y0 = kDropY0[i];
+                const float x1 = x0 - 0.075f, y1 = y0 + kDropLen[i];
+                const float z = ((i & 1) ? 0.06f : -0.05f);
+                AddEdge3D(x0, y0, z, x1, y1, z, (i & 1) ? 2 : 0, kFlagBright | kFlagSway, 250, 1);
+                // Bright crystalline raindrop bead at bottom tip
+                for (int d = 0; d < 12; ++d) {
+                    const float u = static_cast<float>(d) / 11.0f;
+                    AddCloudPt(x0 + (x1 - x0) * u + RandRange(-0.008f, 0.008f),
+                               y0 + (y1 - y0) * u, z, (d > 8) ? 3 : 0,
+                               kFlagTwinkle | kFlagBright | ((d > 9) ? kFlagLarge : 0), 245);
+                }
+            }
             break;
         }
         case WeatherCondition::kThunderstorm: {
+            // Dramatic dark-violet stormcloud perched high + bold iconic jagged golden-yellow lightning bolt!
             oscillate_yaw_ = true;
-            addCloudPuff(-0.28f, -0.26f, 0.02f, 0.32f, 0.19f, 0.22f, 145, 0, 1);
-            addCloudPuff(0.00f, -0.38f, 0.05f, 0.38f, 0.23f, 0.24f, 195, 1, 0);
-            addCloudPuff(0.30f, -0.25f, 0.00f, 0.29f, 0.18f, 0.20f, 140, 0, 1);
-            const float bx[5] = {0.06f, -0.12f, 0.05f, -0.10f, 0.02f};
-            const float by[5] = {-0.14f, 0.08f, 0.10f, 0.36f, 0.44f};
-            AddPoly3D(bx, by, nullptr, 5, false, 2, kFlagBright | kFlagNoRotate, 255, 1);
+            addIconCloud(0.0f, -0.32f, 0.02f, 1.00f, 1, 0, 1);
+            // Thick double-edge golden-white lightning bolt plunging right beneath cloud center
+            const float bxL[6] = {0.06f, -0.14f, 0.02f, -0.14f, 0.18f, 0.02f};
+            const float byL[6] = {-0.14f, 0.10f, 0.10f, 0.42f, 0.06f, 0.06f};
+            AddPoly3D(bxL, byL, nullptr, 6, true, 4, kFlagBright | kFlagNoRotate, 255, 1);
+            const float bxCore[4] = {0.05f, -0.09f, 0.07f, -0.10f};
+            const float byCore[4] = {-0.12f, 0.08f, 0.08f, 0.38f};
+            AddPoly3D(bxCore, byCore, nullptr, 4, false, 3, kFlagBright | kFlagNoRotate, 255, 1);
+            // Electric sparks crackling along the bolt
+            for (int i = 0; i < 140; ++i) {
+                const int seg = i % 3;
+                const float u = Rand01();
+                const float px = bxCore[seg] + (bxCore[seg + 1] - bxCore[seg]) * u + RandRange(-0.04f, 0.04f);
+                const float py = byCore[seg] + (byCore[seg + 1] - byCore[seg]) * u + RandRange(-0.03f, 0.03f);
+                AddCloudPt(px, py, RandRange(-0.04f, 0.04f), (i % 3 == 0) ? 3 : 4,
+                           kFlagTwinkle | kFlagBright | ((i % 4 == 0) ? kFlagLarge : 0), 252);
+            }
             break;
         }
         case WeatherCondition::kSnow: {
-            oscillate_yaw_ = true;
-            addCloudPuff(-0.24f, -0.24f, 0.02f, 0.30f, 0.19f, 0.22f, 150, 0, 2);
-            addCloudPuff(0.02f, -0.35f, 0.05f, 0.35f, 0.23f, 0.24f, 200, 2, 3);
-            addCloudPuff(0.28f, -0.23f, 0.00f, 0.28f, 0.18f, 0.20f, 140, 1, 2);
+            // 100% distinct from Rain! Giant rotating 3D hexagonal crystal snowflake sculpture (NO raincloud!)
+            oscillate_yaw_ = false;
+            constexpr float cy = -0.06f;
+            // 6 main crystalline arms + 2 tiers of symmetrical V-barbs + glowing hexagonal ice prism core
+            for (int k = 0; k < 6; ++k) {
+                const float a = static_cast<float>(k) * (kPi / 3.0f) - kPi * 0.5f;
+                const float ca = std::cos(a), sa = std::sin(a);
+                // Main crystal spine
+                AddEdge3D(0.0f, cy, 0.0f, ca * 0.58f, cy + sa * 0.58f, 0.0f, 3, kFlagBright, 255, 1);
+                // Inner V-barbs at 42% radius
+                const float bx1 = ca * 0.25f, by1 = cy + sa * 0.25f;
+                AddEdge3D(bx1, by1, 0.0f, bx1 + std::cos(a + 1.04f) * 0.16f,
+                          by1 + std::sin(a + 1.04f) * 0.16f, 0.03f, 0, kFlagBright, 240, 1);
+                AddEdge3D(bx1, by1, 0.0f, bx1 + std::cos(a - 1.04f) * 0.16f,
+                          by1 + std::sin(a - 1.04f) * 0.16f, -0.03f, 0, kFlagBright, 240, 1);
+                // Outer V-barbs at 72% radius
+                const float bx2 = ca * 0.42f, by2 = cy + sa * 0.42f;
+                AddEdge3D(bx2, by2, 0.0f, bx2 + std::cos(a + 1.04f) * 0.15f,
+                          by2 + std::sin(a + 1.04f) * 0.15f, -0.03f, 2, kFlagBright, 245, 0);
+                AddEdge3D(bx2, by2, 0.0f, bx2 + std::cos(a - 1.04f) * 0.15f,
+                          by2 + std::sin(a - 1.04f) * 0.15f, 0.03f, 2, kFlagBright, 245, 0);
+                // Dense shimmering frost jewel dust hugging every crystal arm
+                for (int s = 0; s < 75; ++s) {
+                    const float r = RandRange(0.05f, 0.59f);
+                    const float spread = RandRange(-0.025f, 0.025f);
+                    AddCloudPt(ca * r - sa * spread, cy + sa * r + ca * spread,
+                               RandRange(-0.05f, 0.05f),
+                               (s % 3 == 0) ? 3 : ((s & 1) ? 0 : 1),
+                               kFlagTwinkle | kFlagBright | ((s % 5 == 0) ? kFlagLarge : 0), 245);
+                }
+            }
+            // Inner glowing hexagonal ice crystal ring
+            float hx[6], hy[6];
+            for (int k = 0; k < 6; ++k) {
+                const float a = static_cast<float>(k) * (kPi / 3.0f) - kPi * 0.5f;
+                hx[k] = std::cos(a) * 0.21f;
+                hy[k] = cy + std::sin(a) * 0.21f;
+            }
+            AddPoly3D(hx, hy, nullptr, 6, true, 0, kFlagBright, 250, 1);
+            // Orthogonal 3D tilted crystal halo so it looks stunning even edge-on while rotating
+            for (int i = 0; i < 160; ++i) {
+                const float a = static_cast<float>(i) * (kTwoPi / 160.0f);
+                AddCloudPt(std::cos(a) * 0.48f, cy + std::sin(a) * 0.16f, std::sin(a) * 0.48f,
+                           (i % 4 == 0) ? 3 : 1, kFlagTwinkle | kFlagRingB, 215);
+            }
             break;
         }
         case WeatherCondition::kFogWind: {
@@ -1832,6 +2022,7 @@ void HoloRenderer::BuildWeatherScene(WeatherCondition cond) {
 }
 
 void HoloRenderer::ConfigureWeather(WeatherCondition cond, bool reset_intro) {
+    scene_mode_ = SceneMode::kWeather;
     weather_mode_ = true;
     weather_cond_ = cond;
     recipe_.ResetDefaults();
@@ -1907,9 +2098,150 @@ void HoloRenderer::ConfigureWeather(WeatherCondition cond, bool reset_intro) {
     }
 }
 
+void HoloRenderer::BuildClockScene() {
+    // Pure distraction-free luxury chronometer: zero floating background dust!
+    cloud_count_ = 0;
+    edge_count_ = 0;
+    oscillate_yaw_ = false;
+}
+
+void HoloRenderer::BuildPetScene() {
+    // Pure pitch-black ElectronBot OLED face: zero floating background dust!
+    cloud_count_ = 0;
+    edge_count_ = 0;
+    oscillate_yaw_ = false;
+}
+
+void HoloRenderer::ConfigureClock(bool reset_intro) {
+    scene_mode_ = SceneMode::kClock;
+    weather_mode_ = false;
+    recipe_.ResetDefaults();
+    recipe_.primary_color = 0x22D3EE;
+    recipe_.secondary_color = 0x818CF8;
+    recipe_.particle_color = 0xFEF3C7;
+    recipe_.glow_intensity = 88;
+    recipe_.spin_speed = 24;
+    glow_gain_ = 0.84f + (static_cast<float>(recipe_.glow_intensity) / 100.0f) * 0.88f;
+    blow_timer_ = 0.0f;
+    sparkle_wave_ = 0.0f;
+    ghost_pop_timer_ = 0.0f;
+    candle_blown_until_ms_ = 0;
+    snowstorm_until_ms_ = 0;
+    lightning_.active = false;
+    if (reset_intro) {
+        intro_t_ = 1.6f;  // Crisp brisk entry so time is immediately readable!
+        intro_finale_fired_ = true;
+        ambient_fx_cooldown_ = 9.0f;
+    }
+    for (int i = 0; i < kMaxBursts; ++i) bursts_[i].active = false;
+    for (int i = 0; i < kMaxRipples; ++i) ripples_[i].active = false;
+    BuildClockScene();
+    InitAmbientPool();
+    if (reset_intro) ClearBuffer();
+}
+
+void HoloRenderer::ConfigurePet(PetEmotion emotion, bool reset_intro) {
+    scene_mode_ = SceneMode::kPet;
+    weather_mode_ = false;
+    pet_emotion_ = emotion;
+    pet_override_until_ms_ = 0;
+    recipe_.ResetDefaults();
+    recipe_.primary_color = 0x22D3EE;
+    recipe_.secondary_color = 0x38BDF8;
+    recipe_.particle_color = 0xE6FCFF;
+    recipe_.glow_intensity = 90;
+    recipe_.spin_speed = 26;
+    glow_gain_ = 0.84f + (static_cast<float>(recipe_.glow_intensity) / 100.0f) * 0.88f;
+    blow_timer_ = 0.0f;
+    sparkle_wave_ = 0.0f;
+    ghost_pop_timer_ = 0.0f;
+    candle_blown_until_ms_ = 0;
+    snowstorm_until_ms_ = 0;
+    lightning_.active = false;
+    if (reset_intro) {
+        intro_t_ = 2.6f;  // Eyes wake up immediately with a crisp blink!
+        intro_finale_fired_ = true;
+        pet_blink_timer_ = 0.35f;
+        pet_blink_phase_ = 0.0f;
+        ambient_fx_cooldown_ = 10.0f;
+    }
+    for (int i = 0; i < kMaxBursts; ++i) bursts_[i].active = false;
+    for (int i = 0; i < kMaxRipples; ++i) ripples_[i].active = false;
+    BuildPetScene();
+    InitAmbientPool();
+    if (reset_intro) ClearBuffer();
+}
+
+void HoloRenderer::SetPetEmotion(PetEmotion emotion, bool voice_speaking) {
+    pet_emotion_ = emotion;
+    pet_speaking_mouth_ = voice_speaking;
+}
+
+HoloRenderer::PetEmotion HoloRenderer::ParsePetEmotion(const char* emotion_str) {
+    if (emotion_str == nullptr || emotion_str[0] == '\0') return PetEmotion::kNeutral;
+    if (std::strstr(emotion_str, "happy") || std::strstr(emotion_str, "laugh") ||
+        std::strstr(emotion_str, "funny") || std::strstr(emotion_str, "delicious") ||
+        std::strstr(emotion_str, "开心") || std::strstr(emotion_str, "笑")) {
+        return PetEmotion::kHappy;
+    }
+    if (std::strstr(emotion_str, "lov") || std::strstr(emotion_str, "wink") ||
+        std::strstr(emotion_str, "kiss") || std::strstr(emotion_str, "爱") ||
+        std::strstr(emotion_str, "心")) {
+        return PetEmotion::kLoving;
+    }
+    if (std::strstr(emotion_str, "surpris") || std::strstr(emotion_str, "shock") ||
+        std::strstr(emotion_str, "astonish") || std::strstr(emotion_str, "惊")) {
+        return PetEmotion::kSurprised;
+    }
+    if (std::strstr(emotion_str, "think") || std::strstr(emotion_str, "confus") ||
+        std::strstr(emotion_str, "curious") || std::strstr(emotion_str, "思")) {
+        return PetEmotion::kThinking;
+    }
+    if (std::strstr(emotion_str, "sad") || std::strstr(emotion_str, "cry") ||
+        std::strstr(emotion_str, "embarrass") || std::strstr(emotion_str, "伤") ||
+        std::strstr(emotion_str, "哭")) {
+        return PetEmotion::kSad;
+    }
+    if (std::strstr(emotion_str, "angry") || std::strstr(emotion_str, "mad") ||
+        std::strstr(emotion_str, "怒") || std::strstr(emotion_str, "生气")) {
+        return PetEmotion::kAngry;
+    }
+    if (std::strstr(emotion_str, "sleep") || std::strstr(emotion_str, "tired") ||
+        std::strstr(emotion_str, "cool") || std::strstr(emotion_str, "困")) {
+        return PetEmotion::kSleepy;
+    }
+    if (std::strstr(emotion_str, "listen")) return PetEmotion::kListening;
+    if (std::strstr(emotion_str, "speak")) return PetEmotion::kSpeaking;
+    return PetEmotion::kNeutral;
+}
+
+const char* HoloRenderer::PetEmotionNameZh(PetEmotion emo) {
+    switch (emo) {
+        case PetEmotion::kNeutral:   return "待机灵眸";
+        case PetEmotion::kListening: return "专注聆听";
+        case PetEmotion::kSpeaking:  return "声波对话";
+        case PetEmotion::kHappy:     return "开心笑眼";
+        case PetEmotion::kLoving:    return "心动爱心";
+        case PetEmotion::kSurprised: return "惊喜睁眼";
+        case PetEmotion::kThinking:  return "好奇思考";
+        case PetEmotion::kSad:       return "委屈泪光";
+        case PetEmotion::kAngry:     return "傲娇怒目";
+        case PetEmotion::kSleepy:    return "慵懒微眯";
+    }
+    return "待机灵眸";
+}
+
+HoloRenderer::PetEmotion HoloRenderer::NextPetEmotion(PetEmotion cur, int delta) {
+    constexpr int kCount = 10;
+    int idx = (static_cast<int>(cur) + delta) % kCount;
+    if (idx < 0) idx += kCount;
+    return static_cast<PetEmotion>(idx);
+}
+
 // ==================== Calm Ambient Sprites, Ripples, Fireworks, Lightning ====================
 
 void HoloRenderer::Configure(const SceneRecipe& recipe) {
+    scene_mode_ = SceneMode::kFestival;
     weather_mode_ = false;
     recipe_ = recipe;
     recipe_.Sanitize();
@@ -1936,14 +2268,18 @@ void HoloRenderer::InitAmbientPool() {
     std::memset(ambient_, 0, sizeof(ambient_));
     ambient_count_ = std::clamp<int>(recipe_.particle_density / 2 + 6, 12, 18);
 
-    if (weather_mode_) {
+    if (scene_mode_ == SceneMode::kClock) {
+        ambient_count_ = 0;
+    } else if (scene_mode_ == SceneMode::kPet) {
+        ambient_count_ = 0;
+    } else if (weather_mode_) {
         switch (weather_cond_) {
-            case WeatherCondition::kRain:         ambient_count_ = 20; break;
-            case WeatherCondition::kThunderstorm: ambient_count_ = 22; break;
-            case WeatherCondition::kSnow:         ambient_count_ = 15; break;
+            case WeatherCondition::kRain:         ambient_count_ = 24; break;
+            case WeatherCondition::kThunderstorm: ambient_count_ = 24; break;
+            case WeatherCondition::kSnow:         ambient_count_ = 18; break;
             case WeatherCondition::kClearNight:   ambient_count_ = 10; break;
             case WeatherCondition::kSunnyDay:     ambient_count_ = 8;  break;
-            default:                              ambient_count_ = 9;  break;
+            default:                              ambient_count_ = 8;  break;
         }
     } else if (recipe_.motif_mode == MotifMode::kBuiltinTemplate) {
         if (recipe_.builtin_template == VisualTemplate::kChristmas) ambient_count_ = 15;
@@ -1996,7 +2332,13 @@ void HoloRenderer::RespawnAmbient(AmbientItem& it, bool initial_scatter) {
     it.color_slot = (NextRand() % 3 == 0) ? 1 : 2;
 
     SpriteKind kind = SpriteKind::kStar13;
-    if (weather_mode_) {
+    if (scene_mode_ == SceneMode::kClock) {
+        kind = (NextRand() % 3 == 0) ? SpriteKind::kStar13 : SpriteKind::kFirefly;
+        it.color_slot = (NextRand() % 3 == 0) ? 4 : 0;
+    } else if (scene_mode_ == SceneMode::kPet) {
+        kind = (pet_emotion_ == PetEmotion::kLoving) ? SpriteKind::kHeart11 : SpriteKind::kFirefly;
+        it.color_slot = (pet_emotion_ == PetEmotion::kLoving) ? 5 : 0;
+    } else if (weather_mode_) {
         switch (weather_cond_) {
             case WeatherCondition::kRain:
             case WeatherCondition::kThunderstorm:
@@ -2200,6 +2542,27 @@ void HoloRenderer::TriggerEffectAt(EffectType effect, int64_t now_ms, float fx, 
     const float ty = std::clamp(fy, 44.0f, static_cast<float>(kHeight - 44));
     const float rx = std::clamp((tx - static_cast<float>(kWidth) * 0.5f) / 145.0f, -0.62f, 0.62f);
     const float rz = std::clamp((ty - static_cast<float>(kHeight) * 0.58f) / 165.0f, -0.48f, 0.48f);
+
+    // ElectronBot Particle Pet clean physical reactions on tap / double-tap / blow!
+    if (scene_mode_ == SceneMode::kPet) {
+        if (effect == EffectType::kWindBlow) {
+            pet_override_emo_ = PetEmotion::kSurprised;
+            pet_override_until_ms_ = now_ms + 2200;
+            TriggerBlowScatter(1.1f);
+            return;
+        } else if (effect == EffectType::kFireworks || effect == EffectType::kCoinRain ||
+                   effect == EffectType::kSnowStorm) {
+            pet_override_emo_ = PetEmotion::kLoving;
+            pet_override_until_ms_ = now_ms + 3000;
+            return;
+        } else {
+            // Single tap switches directly to the next ElectronBot expression (handled by manager)
+            // — clear temporary override & trigger a crisp natural blink, ZERO messy clutter!
+            pet_override_until_ms_ = 0;
+            pet_blink_phase_ = 0.01f;
+            return;
+        }
+    }
 
     switch (effect) {
         case EffectType::kSparkle:
@@ -2648,7 +3011,7 @@ void HoloRenderer::RenderPixelArtMotif(float t_sec, int cx, int cy, float gain) 
 // Native 360x360 Hero Overlays: faceted 5-point gold star for Christmas & orbiting ghosts for Halloween!
 void HoloRenderer::RenderHeroOverlays(float t_sec, float /*cosY*/, float /*sinY*/, int cx, int cy,
                                       float gain, int64_t /*now_ms*/) {
-    if (weather_mode_) return;
+    if (scene_mode_ != SceneMode::kFestival) return;
     if (recipe_.motif_mode != MotifMode::kBuiltinTemplate) return;
     if (recipe_.builtin_template == VisualTemplate::kChristmas) {
         // Faceted 5-pointed radiant golden star crowns the tree as the ascending spiral arrives!
@@ -2922,6 +3285,767 @@ void HoloRenderer::UpdateAndRenderGhostPop(float dt_sec, int cx, int cy, float g
     }
 }
 
+void HoloRenderer::DrawNeonStroke(float x0, float y0, float x1, float y1, int r, int g, int b,
+                                  float radius) {
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len < 0.01f) {
+        AddGlow5(static_cast<int>(x0 + 0.5f), static_cast<int>(y0 + 0.5f), r, g, b);
+        return;
+    }
+    const int steps = std::min(160, std::max(1, static_cast<int>(len * 1.15f)));
+    const float sx = dx / static_cast<float>(steps);
+    const float sy = dy / static_cast<float>(steps);
+    const float nx = -dy / len;
+    const float ny = dx / len;
+
+    // 3-layer optical neon profile: soft wide aura -> crisp luminous body -> pearl-white core
+    const int ar = (r * 68) >> 8, ag = (g * 68) >> 8, ab = (b * 68) >> 8;
+    const int br = (r * 175) >> 8, bg = (g * 175) >> 8, bb = (b * 175) >> 8;
+    const int cr = std::min(255, r + ((255 - r) * 3) / 4);
+    const int cg = std::min(255, g + ((255 - g) * 3) / 4);
+    const int cb = std::min(255, b + ((255 - b) * 3) / 4);
+
+    float x = x0, y = y0;
+    if (radius >= 2.2f) {
+        for (int i = 0; i <= steps; ++i) {
+            const int ix = static_cast<int>(x + 0.5f);
+            const int iy = static_cast<int>(y + 0.5f);
+            // Soft outer neon halo (±2.6px normal offset)
+            AddPixel(static_cast<int>(x + nx * 2.6f + 0.5f), static_cast<int>(y + ny * 2.6f + 0.5f),
+                     ar, ag, ab);
+            AddPixel(static_cast<int>(x - nx * 2.6f + 0.5f), static_cast<int>(y - ny * 2.6f + 0.5f),
+                     ar, ag, ab);
+            // Rich luminous body (±1.3px normal offset)
+            AddPixel(static_cast<int>(x + nx * 1.3f + 0.5f), static_cast<int>(y + ny * 1.3f + 0.5f),
+                     br, bg, bb);
+            AddPixel(static_cast<int>(x - nx * 1.3f + 0.5f), static_cast<int>(y - ny * 1.3f + 0.5f),
+                     br, bg, bb);
+            // Blazing pearl-white core (3-pixel cross for rock-solid legibility)
+            AddPixel(ix, iy, cr, cg, cb);
+            AddPixel(ix + 1, iy, br, bg, bb);
+            AddPixel(ix, iy + 1, br, bg, bb);
+            x += sx;
+            y += sy;
+        }
+        // Soft rounded capsule end-caps (half intensity so mitered joints blend seamlessly)
+        AddGlow5(static_cast<int>(x0 + 0.5f), static_cast<int>(y0 + 0.5f), br >> 1, bg >> 1,
+                 bb >> 1);
+        AddGlow5(static_cast<int>(x1 + 0.5f), static_cast<int>(y1 + 0.5f), br >> 1, bg >> 1,
+                 bb >> 1);
+    } else {
+        for (int i = 0; i <= steps; ++i) {
+            const int ix = static_cast<int>(x + 0.5f);
+            const int iy = static_cast<int>(y + 0.5f);
+            AddPixel(ix, iy, cr, cg, cb);
+            AddPixel(static_cast<int>(x + nx + 0.5f), static_cast<int>(y + ny + 0.5f), ar, ag, ab);
+            AddPixel(static_cast<int>(x - nx + 0.5f), static_cast<int>(y - ny + 0.5f), ar, ag, ab);
+            x += sx;
+            y += sy;
+        }
+    }
+}
+
+void HoloRenderer::DrawBevelNeonDigit(float ox, float oy, float w, float h, int digit, int r,
+                                      int g, int b, bool thick) {
+    if (digit < 0 || digit > 9) return;
+    const float rad = thick ? 2.6f : 1.1f;
+    const float xL = ox;
+    const float xR = ox + w;
+    const float xC = ox + w * 0.5f;
+    const float yT = oy;
+    const float yM = oy + h * 0.5f;
+    const float yB = oy + h;
+    // Chamfered architectural bevel corners (luxury Swiss/chronograph proportions!)
+    const float ch = std::min(w, h * 0.5f) * 0.22f;
+
+    auto seg = [&](float ax, float ay, float bx, float by) {
+        DrawNeonStroke(ax, ay, bx, by, r, g, b, rad);
+    };
+
+    switch (digit) {
+        case 0:
+            seg(xL + ch, yT, xR - ch, yT);
+            seg(xR - ch, yT, xR, yT + ch);
+            seg(xR, yT + ch, xR, yB - ch);
+            seg(xR, yB - ch, xR - ch, yB);
+            seg(xR - ch, yB, xL + ch, yB);
+            seg(xL + ch, yB, xL, yB - ch);
+            seg(xL, yB - ch, xL, yT + ch);
+            seg(xL, yT + ch, xL + ch, yT);
+            break;
+        case 1:
+            // Visually centered clean horology numeral '1'
+            seg(xC - w * 0.22f, yT + ch * 1.1f, xC + w * 0.04f, yT);
+            seg(xC + w * 0.04f, yT, xC + w * 0.04f, yB);
+            seg(xC - w * 0.24f, yB, xC + w * 0.30f, yB);
+            break;
+        case 2:
+            seg(xL + ch, yT, xR - ch, yT);
+            seg(xR - ch, yT, xR, yT + ch);
+            seg(xR, yT + ch, xR, yM - ch);
+            seg(xR, yM - ch, xR - ch, yM);
+            seg(xR - ch, yM, xL + ch, yM);
+            seg(xL + ch, yM, xL, yM + ch);
+            seg(xL, yM + ch, xL, yB);
+            seg(xL, yB, xR, yB);
+            break;
+        case 3:
+            seg(xL + ch, yT, xR - ch, yT);
+            seg(xR - ch, yT, xR, yT + ch);
+            seg(xR, yT + ch, xR, yM - ch);
+            seg(xR, yM - ch, xR - ch, yM);
+            seg(xL + w * 0.22f, yM, xR - ch, yM);
+            seg(xR - ch, yM, xR, yM + ch);
+            seg(xR, yM + ch, xR, yB - ch);
+            seg(xR, yB - ch, xR - ch, yB);
+            seg(xR - ch, yB, xL + ch, yB);
+            break;
+        case 4:
+            seg(xL, yT, xL, yM - ch * 0.4f);
+            seg(xL, yM - ch * 0.4f, xL + ch * 0.5f, yM);
+            seg(xL + ch * 0.5f, yM, xR, yM);
+            seg(xR - w * 0.14f, yT, xR - w * 0.14f, yB);
+            break;
+        case 5:
+            seg(xR, yT, xL, yT);
+            seg(xL, yT, xL, yM);
+            seg(xL, yM, xR - ch, yM);
+            seg(xR - ch, yM, xR, yM + ch);
+            seg(xR, yM + ch, xR, yB - ch);
+            seg(xR, yB - ch, xR - ch, yB);
+            seg(xR - ch, yB, xL + ch, yB);
+            break;
+        case 6:
+            seg(xR - ch, yT, xL + ch, yT);
+            seg(xL + ch, yT, xL, yT + ch);
+            seg(xL, yT + ch, xL, yB - ch);
+            seg(xL, yB - ch, xL + ch, yB);
+            seg(xL + ch, yB, xR - ch, yB);
+            seg(xR - ch, yB, xR, yB - ch);
+            seg(xR, yB - ch, xR, yM + ch);
+            seg(xR, yM + ch, xR - ch, yM);
+            seg(xR - ch, yM, xL, yM);
+            break;
+        case 7:
+            seg(xL, yT, xR, yT);
+            seg(xR, yT, xL + w * 0.34f, yB);
+            break;
+        case 8:
+            seg(xL + ch, yT, xR - ch, yT);
+            seg(xR - ch, yT, xR, yT + ch);
+            seg(xR, yT + ch, xR, yM - ch);
+            seg(xR, yM - ch, xR - ch, yM);
+            seg(xR - ch, yM, xL + ch, yM);
+            seg(xL + ch, yM, xL, yM - ch);
+            seg(xL, yM - ch, xL, yT + ch);
+            seg(xL, yT + ch, xL + ch, yT);
+            seg(xR - ch, yM, xR, yM + ch);
+            seg(xR, yM + ch, xR, yB - ch);
+            seg(xR, yB - ch, xR - ch, yB);
+            seg(xR - ch, yB, xL + ch, yB);
+            seg(xL + ch, yB, xL, yB - ch);
+            seg(xL, yB - ch, xL, yM + ch);
+            seg(xL, yM + ch, xL + ch, yM);
+            break;
+        case 9:
+            seg(xR, yM, xL + ch, yM);
+            seg(xL + ch, yM, xL, yM - ch);
+            seg(xL, yM - ch, xL, yT + ch);
+            seg(xL, yT + ch, xL + ch, yT);
+            seg(xL + ch, yT, xR - ch, yT);
+            seg(xR - ch, yT, xR, yT + ch);
+            seg(xR, yT + ch, xR, yB - ch);
+            seg(xR, yB - ch, xR - ch, yB);
+            seg(xR - ch, yB, xL + ch, yB);
+            break;
+        default:
+            break;
+    }
+}
+
+void HoloRenderer::RenderClockScene(float t_sec, int cx, int cy, float gain) {
+    time_t now = std::time(nullptr);
+    struct tm tm_now = {};
+    localtime_r(&now, &tm_now);
+    const bool time_valid = (tm_now.tm_year + 1900 >= 2024);
+    const int hour = time_valid ? tm_now.tm_hour : 12;
+    const int min = time_valid ? tm_now.tm_min : 0;
+    const int sec = time_valid ? tm_now.tm_sec : (static_cast<int>(t_sec) % 60);
+    const int mon = time_valid ? (tm_now.tm_mon + 1) : 12;
+    const int mday = time_valid ? tm_now.tm_mday : 26;
+
+    // Exact geometric screen center (cx=192, cy=228 -> dead-center of the 480x480 prism!)
+    const float fcx = static_cast<float>(cx);
+    const float fcy = static_cast<float>(cy);
+
+    // Smooth continuous sub-second sweep synced to wall-clock seconds
+    static int s_last_sec = -1;
+    static float s_sec_base_t = 0.0f;
+    if (sec != s_last_sec) {
+        s_last_sec = sec;
+        s_sec_base_t = t_sec;
+    }
+    const float sub_sec = std::clamp(t_sec - s_sec_base_t, 0.0f, 0.999f);
+    const float sec_cont = static_cast<float>(sec) + sub_sec;
+    const float sec_ang = (sec_cont / 60.0f) * kTwoPi - kPi * 0.5f;
+
+    // 1. Razor-Sharp Luxury Concentric Chronometer Bezel (Zero wobble, zero noisy dots!)
+    const float tap_boost = 1.0f + sparkle_wave_ * 0.45f;
+    const float bezel_gain = gain * tap_boost;
+    constexpr float kROuter = 172.0f;
+    constexpr float kRInner = 144.0f;
+    constexpr int kRingSteps = 180;
+    for (int i = 0; i < kRingSteps; ++i) {
+        const float a = static_cast<float>(i) * (kTwoPi / static_cast<float>(kRingSteps)) - kPi * 0.5f;
+        const float ca = std::cos(a), sa = std::sin(a);
+
+        // Compute angular distance behind the sweeping second comet head (0..2pi)
+        float da = sec_ang - a;
+        while (da < 0.0f) da += kTwoPi;
+        while (da >= kTwoPi) da -= kTwoPi;
+
+        // Crisp continuous outer sapphire-cyan bezel + glowing 65-degree sweeping comet arc!
+        const float ox = fcx + ca * kROuter;
+        const float oy = fcy + sa * kROuter;
+        if (da < 1.15f) {
+            const float u = 1.0f - (da / 1.15f);
+            const float tail = u * u;
+            const int rr = static_cast<int>((46.0f + 209.0f * tail) * bezel_gain);
+            const int gg = static_cast<int>((165.0f + 78.0f * tail) * bezel_gain);
+            const int bb = static_cast<int>((215.0f - 45.0f * tail) * bezel_gain);
+            AddGlow3(static_cast<int>(ox + 0.5f), static_cast<int>(oy + 0.5f), rr, gg, bb);
+        } else {
+            AddDot2x2(static_cast<int>(ox + 0.5f), static_cast<int>(oy + 0.5f),
+                      static_cast<int>(38 * bezel_gain), static_cast<int>(138 * bezel_gain),
+                      static_cast<int>(188 * bezel_gain));
+        }
+
+        // Subtle crisp inner precision chapter ring at R=144px
+        const float ix_p = fcx + ca * kRInner;
+        const float iy_p = fcy + sa * kRInner;
+        const float inner_dim = (i % 3 == 0) ? 0.56f : 0.34f;
+        AddPixel(static_cast<int>(ix_p + 0.5f), static_cast<int>(iy_p + 0.5f),
+                 static_cast<int>(54 * bezel_gain * inner_dim),
+                 static_cast<int>(172 * bezel_gain * inner_dim),
+                 static_cast<int>(218 * bezel_gain * inner_dim));
+    }
+
+    // 2. 60 High-Horology Chapter-Ring Indices (12/3/6/9 Champagne-Gold Batons + 8 Hour Batons + 48 Ticks)
+    for (int i = 0; i < 60; ++i) {
+        const float a = static_cast<float>(i) * (kTwoPi / 60.0f) - kPi * 0.5f;
+        const float ca = std::cos(a), sa = std::sin(a);
+
+        float da = sec_ang - a;
+        while (da < 0.0f) da += kTwoPi;
+        while (da >= kTwoPi) da -= kTwoPi;
+        const float wake = (da < 0.90f) ? (1.0f - da / 0.90f) : 0.0f;
+
+        if (i % 15 == 0) {
+            // 12, 3, 6, 9 o'clock clean unified sculpted champagne-gold cardinal baton indices!
+            const float r_in = (i == 0) ? 145.0f : 147.0f;
+            const float x0 = fcx + ca * r_in;
+            const float y0 = fcy + sa * r_in;
+            const float x1 = fcx + ca * 169.0f;
+            const float y1 = fcy + sa * 169.0f;
+            DrawNeonStroke(x0, y0, x1, y1, static_cast<int>(255 * gain),
+                           static_cast<int>(210 * gain), static_cast<int>(90 * gain), 2.4f);
+            if (i == 0) {
+                // Subtle golden diamond jewel pip at 12 o'clock inner tip
+                DrawDiamondGlint(static_cast<int>(fcx + ca * 136.0f + 0.5f),
+                                 static_cast<int>(fcy + sa * 136.0f + 0.5f),
+                                 static_cast<int>(255 * gain), static_cast<int>(224 * gain),
+                                 static_cast<int>(125 * gain), 3);
+            } else {
+                AddGlow3(static_cast<int>(fcx + ca * 137.0f + 0.5f),
+                         static_cast<int>(fcy + sa * 137.0f + 0.5f),
+                         static_cast<int>(255 * gain), static_cast<int>(220 * gain),
+                         static_cast<int>(110 * gain));
+            }
+        } else if (i % 5 == 0) {
+            // Remaining 8 hour batons: bold luminous ice-cyan / white indices
+            const float br = (0.86f + 0.35f * wake) * gain;
+            const float x0 = fcx + ca * 151.0f;
+            const float y0 = fcy + sa * 151.0f;
+            const float x1 = fcx + ca * 168.0f;
+            const float y1 = fcy + sa * 168.0f;
+            DrawGlowLine(x0, y0, x1, y1, static_cast<int>(115 * br), static_cast<int>(232 * br),
+                         static_cast<int>(255 * br), true);
+        } else {
+            // 48 fine chronometer minute/second ticks that glow warmly as the comet sweeps past
+            const float br = (0.42f + 0.85f * wake * wake) * gain;
+            const float x0 = fcx + ca * 160.0f;
+            const float y0 = fcy + sa * 160.0f;
+            const float x1 = fcx + ca * 168.0f;
+            const float y1 = fcy + sa * 168.0f;
+            DrawGlowLine(x0, y0, x1, y1, static_cast<int>((48.0f + 195.0f * wake) * br),
+                         static_cast<int>((182.0f + 48.0f * wake) * br),
+                         static_cast<int>((228.0f - 78.0f * wake) * br), false);
+        }
+    }
+
+    // 3. Analog Hour & Minute Jewels Riding Cleanly on the Inner Chapter Ring (R = 144px)
+    {
+        const float hr_frac = (static_cast<float>(hour % 12) + static_cast<float>(min) / 60.0f) / 12.0f;
+        const float hr_ang = hr_frac * kTwoPi - kPi * 0.5f;
+        const float hca = std::cos(hr_ang), hsa = std::sin(hr_ang);
+        DrawGlowLine(fcx + hca * 134.0f, fcy + hsa * 134.0f, fcx + hca * 145.0f,
+                     fcy + hsa * 145.0f, static_cast<int>(255 * gain), static_cast<int>(200 * gain),
+                     static_cast<int>(84 * gain), true);
+        DrawDiamondGlint(static_cast<int>(fcx + hca * 144.0f + 0.5f),
+                         static_cast<int>(fcy + hsa * 144.0f + 0.5f),
+                         static_cast<int>(255 * gain), static_cast<int>(214 * gain),
+                         static_cast<int>(96 * gain), 3);
+
+        const float mn_frac = (static_cast<float>(min) + sec_cont / 60.0f) / 60.0f;
+        const float mn_ang = mn_frac * kTwoPi - kPi * 0.5f;
+        const float mca = std::cos(mn_ang), msa = std::sin(mn_ang);
+        DrawGlowLine(fcx + mca * 137.0f, fcy + msa * 137.0f, fcx + mca * 146.0f,
+                     fcy + msa * 146.0f, static_cast<int>(135 * gain), static_cast<int>(242 * gain),
+                     static_cast<int>(255 * gain), true);
+    }
+
+    // Blazing diamond second-comet head gliding along outer bezel R=172px
+    DrawDiamondGlint(static_cast<int>(fcx + std::cos(sec_ang) * kROuter + 0.5f),
+                     static_cast<int>(fcy + std::sin(sec_ang) * kROuter + 0.5f),
+                     static_cast<int>(255 * gain), static_cast<int>(242 * gain),
+                     static_cast<int>(175 * gain), 4);
+
+    // 4. Dead-Center Symmetrical Digital Chronometer Layout inside (fcx, fcy)
+    //    Top: MM · DD   |   Center: Bold Sculpted HH : MM   |   Bottom: · SS ·
+    const int dr = static_cast<int>(64 * gain);
+    const int dg = static_cast<int>(224 * gain);
+    const int db = static_cast<int>(255 * gain);
+    const int gr = static_cast<int>(255 * gain * 0.92f);
+    const int gg = static_cast<int>(210 * gain * 0.92f);
+    const int gb = static_cast<int>(108 * gain * 0.92f);
+
+    // Helper: gracefully tapered horizontal hairline centered at fcx
+    auto drawTaperLine = [&](float ly, float half_w) {
+        const int hw = static_cast<int>(half_w);
+        const int iy = static_cast<int>(ly + 0.5f);
+        for (int dx = -hw; dx <= hw; ++dx) {
+            const float u = 1.0f - std::fabs(static_cast<float>(dx)) / half_w;
+            const float f = u * u * 0.72f * gain;
+            AddPixel(cx + dx, iy, static_cast<int>(76 * f), static_cast<int>(195 * f),
+                     static_cast<int>(238 * f));
+        }
+    };
+
+    // Row 1 (Top): Date  MM · DD  centered horizontally at fcx, y = fcy - 80 .. fcy - 60
+    {
+        const float sw = 14.0f, sh = 20.0f, sg = 6.0f, dot_gap = 14.0f;
+        const float date_w = sw * 4.0f + sg * 2.0f + dot_gap;
+        const float dx0 = fcx - date_w * 0.5f;
+        const float dy0 = fcy - 80.0f;
+        DrawBevelNeonDigit(dx0, dy0, sw, sh, (mon / 10) % 10, gr, gg, gb, false);
+        DrawBevelNeonDigit(dx0 + sw + sg, dy0, sw, sh, mon % 10, gr, gg, gb, false);
+        AddGlow3(static_cast<int>(fcx + 0.5f), static_cast<int>(dy0 + sh * 0.50f), gr, gg, gb);
+        const float dd0 = dx0 + sw * 2.0f + sg + dot_gap;
+        DrawBevelNeonDigit(dd0, dy0, sw, sh, (mday / 10) % 10, gr, gg, gb, false);
+        DrawBevelNeonDigit(dd0 + sw + sg, dy0, sw, sh, mday % 10, gr, gg, gb, false);
+    }
+    drawTaperLine(fcy - 48.0f, 64.0f);
+
+    // Row 2 (Dead-Center Hero): Bold Sculpted Luminous  HH : MM  centered EXACTLY at (fcx, fcy)!
+    {
+        const float dw = 38.0f, dh = 68.0f, gap = 12.0f, col_gap = 26.0f;
+        const float total_w = dw * 4.0f + gap * 2.0f + col_gap;
+        const float start_x = fcx - total_w * 0.5f;
+        const float start_y = fcy - dh * 0.5f;
+
+        DrawBevelNeonDigit(start_x, start_y, dw, dh, (hour / 10) % 10, dr, dg, db, true);
+        DrawBevelNeonDigit(start_x + dw + gap, start_y, dw, dh, hour % 10, dr, dg, db, true);
+        const float min_x = start_x + dw * 2.0f + gap + col_gap;
+        DrawBevelNeonDigit(min_x, start_y, dw, dh, (min / 10) % 10, dr, dg, db, true);
+        DrawBevelNeonDigit(min_x + dw + gap, start_y, dw, dh, min % 10, dr, dg, db, true);
+
+        // Breathing champagne-gold twin diamond colon strictly centered at fcx
+        const float pulse = 0.45f + 0.55f * (0.5f + 0.5f * FastSin(t_sec * kTwoPi));
+        const int cr = static_cast<int>(255 * gain * pulse);
+        const int cg = static_cast<int>(218 * gain * pulse);
+        const int cb = static_cast<int>(112 * gain * pulse);
+        DrawDiamondGlint(static_cast<int>(fcx + 0.5f), static_cast<int>(fcy - 14.0f), cr, cg, cb, 3);
+        DrawDiamondGlint(static_cast<int>(fcx + 0.5f), static_cast<int>(fcy + 14.0f), cr, cg, cb, 3);
+    }
+    drawTaperLine(fcy + 48.0f, 64.0f);
+
+    // Row 3 (Bottom): Live Seconds  · SS ·  centered symmetrically at fcx, y = fcy + 60 .. fcy + 80
+    {
+        const float sw = 14.0f, sh = 20.0f, sg = 6.0f;
+        const float sec_w = sw * 2.0f + sg;
+        const float sx0 = fcx - sec_w * 0.5f;
+        const float sy0 = fcy + 60.0f;
+        AddGlow3(static_cast<int>(sx0 - 11.0f), static_cast<int>(sy0 + sh * 0.5f), gr, gg, gb);
+        DrawBevelNeonDigit(sx0, sy0, sw, sh, (sec / 10) % 10, dr, dg, db, false);
+        DrawBevelNeonDigit(sx0 + sw + sg, sy0, sw, sh, sec % 10, dr, dg, db, false);
+        AddGlow3(static_cast<int>(sx0 + sec_w + 11.0f), static_cast<int>(sy0 + sh * 0.5f), gr, gg, gb);
+    }
+}
+
+void HoloRenderer::RenderPetScene(float dt_sec, float t_sec, int cx, int cy, float gain,
+                                  int64_t now_ms) {
+    const PetEmotion emo =
+        (now_ms < pet_override_until_ms_) ? pet_override_emo_ : pet_emotion_;
+
+    // Organic saccadic eye gaze & smooth natural blinking
+    pet_gaze_timer_ -= dt_sec;
+    if (pet_gaze_timer_ <= 0.0f) {
+        if (emo == PetEmotion::kListening || emo == PetEmotion::kSpeaking ||
+            emo == PetEmotion::kHappy || emo == PetEmotion::kLoving) {
+            pet_gaze_tx_ = RandRange(-5.0f, 5.0f);
+            pet_gaze_ty_ = RandRange(-3.0f, 3.0f);
+            pet_gaze_timer_ = RandRange(1.4f, 2.4f);
+        } else if (emo == PetEmotion::kThinking) {
+            pet_gaze_tx_ = 16.0f;
+            pet_gaze_ty_ = -11.0f;
+            pet_gaze_timer_ = 2.0f;
+        } else {
+            const int r = static_cast<int>(NextRand() % 5u);
+            pet_gaze_tx_ = (r == 0) ? 0.0f : RandRange(-18.0f, 18.0f);
+            pet_gaze_ty_ = (r == 0) ? 0.0f : RandRange(-10.0f, 8.0f);
+            pet_gaze_timer_ = RandRange(1.8f, 3.6f);
+        }
+    }
+    const float gaze_k = std::min(1.0f, dt_sec * 6.5f);
+    pet_gaze_x_ += (pet_gaze_tx_ - pet_gaze_x_) * gaze_k;
+    pet_gaze_y_ += (pet_gaze_ty_ - pet_gaze_y_) * gaze_k;
+
+    pet_blink_timer_ -= dt_sec;
+    if (pet_blink_timer_ <= 0.0f && pet_blink_phase_ <= 0.0f) {
+        pet_blink_phase_ = 0.001f;
+        pet_blink_timer_ = RandRange(2.8f, 5.2f);
+    }
+    float blink_open = 1.0f;
+    if (pet_blink_phase_ > 0.0f) {
+        pet_blink_phase_ += dt_sec * 4.8f;  // Smooth ~0.21s blink cycle
+        if (pet_blink_phase_ >= 1.0f) {
+            pet_blink_phase_ = 0.0f;
+        } else {
+            blink_open = std::max(0.08f, std::fabs(std::cos(pet_blink_phase_ * kPi)));
+        }
+    }
+    if (emo == PetEmotion::kHappy || emo == PetEmotion::kLoving) {
+        blink_open = 1.0f;  // Keep expressive arcs / hearts crisp
+    }
+
+    // Choose emotion-driven signature neon color palette (ElectronBot cyber glow!)
+    int er = 38, eg = 222, eb = 255;    // Iconic ElectronBot glacier-cyan
+    int hr = 230, hg = 252, hb = 255;   // Diamond specular highlight
+    switch (emo) {
+        case PetEmotion::kListening: er = 32;  eg = 242; eb = 220; break;
+        case PetEmotion::kSpeaking:  er = 56;  eg = 216; eb = 255; break;
+        case PetEmotion::kHappy:     er = 64;  eg = 236; eb = 245; break;
+        case PetEmotion::kLoving:    er = 255; eg = 76;  eb = 148; hr = 255; hg = 215; hb = 235; break;
+        case PetEmotion::kSurprised: er = 125; eg = 228; eb = 255; break;
+        case PetEmotion::kThinking:  er = 160; eg = 152; eb = 255; break;
+        case PetEmotion::kSad:       er = 96;  eg = 178; eb = 255; break;
+        case PetEmotion::kAngry:     er = 255; eg = 62;  eb = 72;  hr = 255; hg = 210; hb = 120; break;
+        case PetEmotion::kSleepy:    er = 255; eg = 196; eb = 92;  hr = 255; hg = 244; hb = 200; break;
+        default: break;
+    }
+
+    const float breath_y = FastSin(t_sec * 2.1f) * 4.5f;
+    const float blow_jitter = (blow_timer_ > 0.0f) ? (blow_timer_ / 2.4f) : 0.0f;
+    // Dead-centered inside the 480x480 prism (no bottom ring, pure obsidian background!)
+    const float base_y = static_cast<float>(cy) - 18.0f + breath_y + pet_gaze_y_;
+    const float eye_sep = 78.0f;
+    const float left_x = static_cast<float>(cx) - eye_sep + pet_gaze_x_;
+    const float right_x = static_cast<float>(cx) + eye_sep + pet_gaze_x_;
+
+    // Helper: draw one ElectronBot glowing holographic dot-matrix squircle eye!
+    auto drawMatrixEye = [&](float ex, float ey, float rx, float ry, float top_cut_slope,
+                             float bot_raise, bool is_left) {
+        const float eff_ry = std::max(5.0f, ry * blink_open);
+        const int step = 6;
+        const int max_dx = static_cast<int>(rx + 2.0f);
+        const int max_dy = static_cast<int>(eff_ry + 2.0f);
+        for (int dy = -max_dy; dy <= max_dy; dy += step) {
+            const float ny = static_cast<float>(dy) / eff_ry;
+            for (int dx = -max_dx; dx <= max_dx; dx += step) {
+                const float nx = static_cast<float>(dx) / rx;
+                // Squircle distance (n=3.4 gives ElectronBot's signature soft rounded-rect eye!)
+                const float ax = std::fabs(nx), ay = std::fabs(ny);
+                const float d = ax * ax * ax * std::sqrt(ax + 0.001f) +
+                                ay * ay * ay * std::sqrt(ay + 0.001f);
+                if (d > 1.0f) continue;
+
+                // Optional eyelid slant (angry / sad / sleepy)
+                const float side_nx = is_left ? nx : -nx;
+                if (top_cut_slope != 0.0f) {
+                    const float cut_y = -0.35f + side_nx * top_cut_slope;
+                    if (ny < cut_y) continue;
+                }
+                if (bot_raise > 0.0f && ny > (1.0f - bot_raise) - 0.18f * (1.0f - nx * nx)) {
+                    continue;
+                }
+
+                // Shimmering holographic sheen sweeping subtly upward + bright specular catchlight
+                const float sheen = 0.80f + 0.28f * (0.5f + 0.5f * FastSin(ny * 3.8f - t_sec * 2.6f));
+                const float edge_boost = (d > 0.62f) ? 1.24f : 0.96f;
+                const float sc = gain * sheen * edge_boost;
+
+                // Wind blow scatter offset when user blows on prism!
+                float ox = 0.0f, oy = 0.0f;
+                if (blow_jitter > 0.01f) {
+                    const float h = static_cast<float>(((dx * 37 + dy * 17) & 63) - 32);
+                    ox = blow_jitter * blow_jitter * (h * 2.4f + 26.0f);
+                    oy = blow_jitter * blow_jitter * (FastSin(h) * 32.0f);
+                }
+
+                const int px = static_cast<int>(ex + static_cast<float>(dx) + ox + 0.5f);
+                const int py = static_cast<int>(ey + static_cast<float>(dy) + oy + 0.5f);
+                if (d > 0.68f) {
+                    AddGlow3(px, py, static_cast<int>(er * sc), static_cast<int>(eg * sc),
+                             static_cast<int>(eb * sc));
+                } else {
+                    AddDot2x2(px, py, static_cast<int>(er * sc * 0.92f),
+                              static_cast<int>(eg * sc * 0.92f),
+                              static_cast<int>(eb * sc * 0.92f));
+                }
+            }
+        }
+        // Iconic bright white specular cornea glint in upper-left of each eye (when open!)
+        if (eff_ry > 16.0f && blow_jitter < 0.2f) {
+            const int gx = static_cast<int>(ex - rx * 0.34f);
+            const int gy = static_cast<int>(ey - eff_ry * 0.34f);
+            DrawDiamondGlint(gx, gy, static_cast<int>(hr * gain), static_cast<int>(hg * gain),
+                             static_cast<int>(hb * gain), 4);
+            AddGlow3(gx + 10, gy + 11, static_cast<int>(hr * gain * 0.72f),
+                     static_cast<int>(hg * gain * 0.72f), static_cast<int>(hb * gain * 0.72f));
+        }
+    };
+
+    if (emo == PetEmotion::kHappy) {
+        // Classic ElectronBot joyful crescent squint eyes ^ ^ + warm pink particle cheek blushes!
+        for (int side = 0; side < 2; ++side) {
+            const float ex = (side == 0) ? left_x : right_x;
+            for (int layer = -1; layer <= 1; ++layer) {
+                for (int i = 0; i <= 18; ++i) {
+                    const float u = static_cast<float>(i) / 18.0f;
+                    const float a = kPi * (0.12f + u * 0.76f);
+                    const float px = ex - std::cos(a) * 44.0f;
+                    const float py = base_y + 14.0f - std::sin(a) * (34.0f + static_cast<float>(layer) * 5.0f);
+                    const float tw = 0.85f + 0.25f * FastSin(t_sec * 5.0f + static_cast<float>(i) * 0.5f);
+                    AddGlow3(static_cast<int>(px), static_cast<int>(py),
+                             static_cast<int>(er * gain * tw), static_cast<int>(eg * gain * tw),
+                             static_cast<int>(eb * gain * tw));
+                }
+            }
+            // Rosy glowing particle cheek blush beneath outer eye corner
+            const float bx = ex + (side == 0 ? -24.0f : 24.0f);
+            const float by = base_y + 38.0f;
+            for (int k = 0; k < 12; ++k) {
+                const float a = static_cast<float>(k) * (kTwoPi / 12.0f) + t_sec * 0.6f;
+                const float rr = (k & 1) ? 14.0f : 7.0f;
+                AddGlow3(static_cast<int>(bx + std::cos(a) * rr * 1.4f),
+                         static_cast<int>(by + std::sin(a) * rr * 0.75f),
+                         static_cast<int>(255 * gain * 0.72f), static_cast<int>(82 * gain * 0.72f),
+                         static_cast<int>(154 * gain * 0.72f));
+            }
+        }
+    } else if (emo == PetEmotion::kLoving) {
+        // Dual pulsing glowing ruby-pink particle hearts for eyes!
+        const float beat = 1.0f + 0.10f * FastSin(t_sec * 6.5f);
+        for (int side = 0; side < 2; ++side) {
+            const float ex = (side == 0) ? left_x : right_x;
+            for (int ring = 0; ring < 3; ++ring) {
+                const float sc = (1.0f - static_cast<float>(ring) * 0.28f) * 2.55f * beat;
+                const int pts = (ring == 0) ? 44 : 24;
+                for (int i = 0; i < pts; ++i) {
+                    const float th = static_cast<float>(i) * (kTwoPi / static_cast<float>(pts));
+                    const float s = std::sin(th);
+                    const float hx = 16.0f * s * s * s * sc;
+                    const float hy = -(13.0f * std::cos(th) - 5.0f * std::cos(2.0f * th) -
+                                       2.0f * std::cos(3.0f * th) - std::cos(4.0f * th)) * sc;
+                    AddGlow3(static_cast<int>(ex + hx), static_cast<int>(base_y + hy),
+                             static_cast<int>(er * gain), static_cast<int>(eg * gain),
+                             static_cast<int>(eb * gain));
+                }
+            }
+        }
+    } else if (emo == PetEmotion::kSurprised) {
+        // Wide glowing concentric O O startled eyes!
+        for (int side = 0; side < 2; ++side) {
+            const float ex = (side == 0) ? left_x : right_x;
+            for (int ring = 0; ring < 2; ++ring) {
+                const float rr = (ring == 0) ? 44.0f : 34.0f;
+                for (int i = 0; i < 36; ++i) {
+                    const float a = static_cast<float>(i) * (kTwoPi / 36.0f) + t_sec * 0.8f;
+                    AddGlow3(static_cast<int>(ex + std::cos(a) * rr),
+                             static_cast<int>(base_y + std::sin(a) * rr * blink_open),
+                             static_cast<int>(er * gain), static_cast<int>(eg * gain),
+                             static_cast<int>(eb * gain));
+                }
+            }
+            DrawDiamondGlint(static_cast<int>(ex), static_cast<int>(base_y),
+                             static_cast<int>(255 * gain), static_cast<int>(255 * gain),
+                             static_cast<int>(255 * gain), 5);
+        }
+    } else if (emo == PetEmotion::kThinking) {
+        // Asymmetric curious ElectronBot eyes + 3 orbiting golden thought stardust orbs!
+        drawMatrixEye(left_x, base_y + 4.0f, 40.0f, 32.0f, 0.0f, 0.25f, true);
+        drawMatrixEye(right_x, base_y - 6.0f, 44.0f, 50.0f, 0.0f, 0.0f, false);
+        for (int k = 0; k < 3; ++k) {
+            const float a = t_sec * 2.4f + static_cast<float>(k) * (kTwoPi / 3.0f);
+            const float tx = right_x + 34.0f + std::cos(a) * 18.0f;
+            const float ty = base_y - 70.0f + std::sin(a) * 9.0f;
+            DrawDiamondGlint(static_cast<int>(tx), static_cast<int>(ty),
+                             static_cast<int>(255 * gain), static_cast<int>(214 * gain),
+                             static_cast<int>(96 * gain), 3);
+        }
+    } else if (emo == PetEmotion::kSad) {
+        // Gentle drooping outer corners + animated glistening falling particle teardrops!
+        drawMatrixEye(left_x, base_y + 4.0f, 42.0f, 42.0f, -0.58f, 0.0f, true);
+        drawMatrixEye(right_x, base_y + 4.0f, 42.0f, 42.0f, -0.58f, 0.0f, false);
+        for (int side = 0; side < 2; ++side) {
+            const float drop_u = std::fmod(t_sec * 0.55f + static_cast<float>(side) * 0.5f, 1.0f);
+            const float tx = (side == 0 ? left_x - 16.0f : right_x + 16.0f);
+            const float ty = base_y + 42.0f + drop_u * 68.0f;
+            const float tf = (1.0f - drop_u) * gain;
+            DrawDiamondGlint(static_cast<int>(tx), static_cast<int>(ty),
+                             static_cast<int>(150 * tf), static_cast<int>(232 * tf),
+                             static_cast<int>(255 * tf), 3);
+        }
+    } else if (emo == PetEmotion::kAngry) {
+        // Steep inward-slanted fierce crimson neon eyes!
+        drawMatrixEye(left_x, base_y, 44.0f, 46.0f, 0.72f, 0.0f, true);
+        drawMatrixEye(right_x, base_y, 44.0f, 46.0f, 0.72f, 0.0f, false);
+    } else if (emo == PetEmotion::kSleepy) {
+        // Warm half-lidded drowsy amber eyes
+        drawMatrixEye(left_x, base_y + 6.0f, 44.0f, 24.0f, 0.0f, 0.0f, true);
+        drawMatrixEye(right_x, base_y + 6.0f, 44.0f, 24.0f, 0.0f, 0.0f, false);
+    } else if (emo == PetEmotion::kListening) {
+        // Attentive widened aqua eyes + animated listening sonar wave below!
+        const float pulse_sz = 1.0f + 0.04f * FastSin(t_sec * 6.0f);
+        drawMatrixEye(left_x, base_y - 4.0f, 44.0f * pulse_sz, 52.0f * pulse_sz, 0.0f, 0.0f, true);
+        drawMatrixEye(right_x, base_y - 4.0f, 44.0f * pulse_sz, 52.0f * pulse_sz, 0.0f, 0.0f, false);
+    } else if (emo == PetEmotion::kSpeaking) {
+        // Cheerful slightly smiling speaking eyes + animated cyber soundwave mouth!
+        drawMatrixEye(left_x, base_y - 4.0f, 44.0f, 46.0f, 0.0f, 0.24f, true);
+        drawMatrixEye(right_x, base_y - 4.0f, 44.0f, 46.0f, 0.0f, 0.24f, false);
+    } else {
+        // Neutral iconic ElectronBot large glowing squircle particle eyes!
+        drawMatrixEye(left_x, base_y, 43.0f, 49.0f, 0.0f, 0.0f, true);
+        drawMatrixEye(right_x, base_y, 43.0f, 49.0f, 0.0f, 0.0f, false);
+    }
+
+    // Expressive holographic mouth for EVERY SINGLE ONE of the 10 ElectronBot emotions!
+    const float mouth_x = static_cast<float>(cx) + pet_gaze_x_ * 0.45f;
+    const float mouth_y = base_y + 82.0f;
+    const int mr = static_cast<int>(er * gain * 0.90f);
+    const int mg = static_cast<int>(eg * gain * 0.90f);
+    const int mb = static_cast<int>(eb * gain * 0.90f);
+
+    if (emo == PetEmotion::kSpeaking || pet_speaking_mouth_) {
+        const float amp = 8.0f + 12.0f * std::fabs(FastSin(t_sec * 11.5f) * FastCos(t_sec * 4.3f));
+        float prev_x = mouth_x - 56.0f, prev_y = mouth_y;
+        for (int i = 0; i <= 24; ++i) {
+            const float u = static_cast<float>(i) / 24.0f;
+            const float env = std::sin(u * kPi);
+            const float mx = mouth_x - 56.0f + u * 112.0f;
+            const float my = mouth_y + std::sin(u * kTwoPi * 2.5f + t_sec * 14.0f) * amp * env;
+            if (i > 0) {
+                DrawGlowLine(prev_x, prev_y, mx, my, static_cast<int>(105 * gain),
+                             static_cast<int>(236 * gain), static_cast<int>(255 * gain), true);
+            }
+            prev_x = mx;
+            prev_y = my;
+        }
+    } else if (emo == PetEmotion::kListening) {
+        for (int i = -4; i <= 4; ++i) {
+            const float bx = mouth_x + static_cast<float>(i * 14);
+            const float w = 0.5f + 0.5f * FastSin(t_sec * 7.5f + static_cast<float>(i) * 0.7f);
+            const float bh = (4.0f + 14.0f * w) * (1.0f - std::fabs(static_cast<float>(i)) * 0.14f);
+            DrawGlowLine(bx, mouth_y - bh, bx, mouth_y + bh, static_cast<int>(48 * gain),
+                         static_cast<int>(242 * gain), static_cast<int>(224 * gain), true);
+        }
+    } else if (emo == PetEmotion::kHappy || emo == PetEmotion::kLoving) {
+        // Cute joyful twin-arc kitty smile 'ω' (bright & unmistakably affectionate!)
+        for (int side = -1; side <= 1; side += 2) {
+            const float arc_cx = mouth_x + static_cast<float>(side) * 14.0f;
+            float px = 0.0f, py = 0.0f;
+            for (int i = 0; i <= 12; ++i) {
+                const float u = static_cast<float>(i) / 12.0f;
+                const float a = kPi * (0.12f + u * 0.76f);
+                const float mx = arc_cx - std::cos(a) * 15.0f;
+                const float my = mouth_y - 4.0f + std::sin(a) * 12.0f;
+                if (i > 0) DrawGlowLine(px, py, mx, my, mr, mg, mb, true);
+                px = mx;
+                py = my;
+            }
+        }
+    } else if (emo == PetEmotion::kSurprised) {
+        // Cute glowing open surprised 'O' mouth
+        const float rx = 13.0f, ry = 16.0f;
+        float px = 0.0f, py = 0.0f;
+        for (int i = 0; i <= 20; ++i) {
+            const float a = static_cast<float>(i) * (kTwoPi / 20.0f);
+            const float mx = mouth_x + std::cos(a) * rx;
+            const float my = mouth_y + 2.0f + std::sin(a) * ry;
+            if (i > 0) DrawGlowLine(px, py, mx, my, mr, mg, mb, true);
+            px = mx;
+            py = my;
+        }
+    } else if (emo == PetEmotion::kThinking) {
+        // Cute curious tilted wavy pondering mouth '~'
+        float px = 0.0f, py = 0.0f;
+        for (int i = 0; i <= 14; ++i) {
+            const float u = static_cast<float>(i) / 14.0f;
+            const float mx = mouth_x - 16.0f + u * 36.0f;
+            const float my = mouth_y + 2.0f - u * 4.0f + std::sin(u * kTwoPi) * 4.5f;
+            if (i > 0) DrawGlowLine(px, py, mx, my, mr, mg, mb, true);
+            px = mx;
+            py = my;
+        }
+    } else if (emo == PetEmotion::kSad) {
+        // Gentle downturned pout/frown arc '◠'
+        float px = 0.0f, py = 0.0f;
+        for (int i = 0; i <= 14; ++i) {
+            const float u = static_cast<float>(i) / 14.0f;
+            const float a = kPi * (0.18f + u * 0.64f);
+            const float mx = mouth_x - std::cos(a) * 26.0f;
+            const float my = mouth_y + 14.0f - std::sin(a) * 14.0f;
+            if (i > 0) DrawGlowLine(px, py, mx, my, mr, mg, mb, true);
+            px = mx;
+            py = my;
+        }
+    } else if (emo == PetEmotion::kAngry) {
+        // Fierce crisp angular scowl '∧' with sharp cheek kinks
+        const float pts_x[5] = {mouth_x - 28.0f, mouth_x - 12.0f, mouth_x, mouth_x + 12.0f, mouth_x + 28.0f};
+        const float pts_y[5] = {mouth_y + 9.0f,  mouth_y - 2.0f,  mouth_y + 4.0f, mouth_y - 2.0f, mouth_y + 9.0f};
+        for (int i = 0; i < 4; ++i) {
+            DrawGlowLine(pts_x[i], pts_y[i], pts_x[i + 1], pts_y[i + 1], mr, mg, mb, true);
+        }
+    } else if (emo == PetEmotion::kSleepy) {
+        // Peaceful softly breathing small sleepy 'o' mouth
+        const float br = 0.80f + 0.28f * (0.5f + 0.5f * FastSin(t_sec * 1.8f));
+        const float rx = 9.0f * br, ry = 10.5f * br;
+        float px = 0.0f, py = 0.0f;
+        for (int i = 0; i <= 16; ++i) {
+            const float a = static_cast<float>(i) * (kTwoPi / 16.0f);
+            const float mx = mouth_x + std::cos(a) * rx;
+            const float my = mouth_y + 2.0f + std::sin(a) * ry;
+            if (i > 0) DrawGlowLine(px, py, mx, my, mr, mg, mb, true);
+            px = mx;
+            py = my;
+        }
+    } else {
+        // Neutral: clean gentle glowing smile arc '◡'
+        float px = 0.0f, py = 0.0f;
+        for (int i = 0; i <= 14; ++i) {
+            const float u = static_cast<float>(i) / 14.0f;
+            const float a = kPi * (0.18f + u * 0.64f);
+            const float mx = mouth_x - std::cos(a) * 24.0f;
+            const float my = mouth_y - 6.0f + std::sin(a) * 12.0f;
+            if (i > 0) DrawGlowLine(px, py, mx, my, mr, mg, mb, true);
+            px = mx;
+            py = my;
+        }
+    }
+}
+
 void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int burn_dx, int burn_dy,
                                float fade_gain) {
     if (!IsReady()) return;
@@ -2979,7 +4103,8 @@ void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int bu
             } else {
                 ambient_fx_cooldown_ = 8.0f;
             }
-        } else if (recipe_.motif_mode == MotifMode::kBuiltinTemplate) {
+        } else if (scene_mode_ == SceneMode::kFestival &&
+                   recipe_.motif_mode == MotifMode::kBuiltinTemplate) {
             if (recipe_.builtin_template == VisualTemplate::kChristmas) {
                 SpawnFirework(RandRange(256.0f, 304.0f), RandRange(54.0f, 96.0f), false, 0x7DD3FC,
                               0xFEF3C7);
@@ -3011,24 +4136,33 @@ void HoloRenderer::RenderFrame(float dt_sec, float t_sec, int64_t now_ms, int bu
     DecayFrameBuffer(any_burst);
 
     const int cx = (kWidth / 2) + burn_dx;
-    const int cy = (kHeight / 2) + 10 + burn_dy;
+    const int center_cy = (kHeight / 2) + burn_dy;
+    const int cy = center_cy + 10;
 
-    RenderBaseRings(t_sec, cx, cy, total_gain, intro_u);
-    if (!weather_mode_ && recipe_.motif_mode == MotifMode::kNeonDoodle) {
-        RenderDoodleMotif(t_sec, cx, cy, total_gain * std::min(1.0f, intro_u * 2.5f));
-    } else if (!weather_mode_ && recipe_.motif_mode == MotifMode::kPixelArt) {
-        RenderPixelArtMotif(t_sec, cx, cy, total_gain * std::min(1.0f, intro_u * 2.5f));
+    if (scene_mode_ == SceneMode::kClock) {
+        // Pure distraction-free luxury chronometer: zero pedestal rings, zero floating dust!
+        RenderClockScene(t_sec, cx, center_cy, total_gain);
+    } else if (scene_mode_ == SceneMode::kPet) {
+        // Pure ElectronBot particle pet: zero pedestal rings, zero floating dust!
+        RenderPetScene(dt, t_sec, cx, center_cy, total_gain, now_ms);
     } else {
-        RenderEdges3D(t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
-        RenderPointCloud(dt, t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
-        RenderIntroSpiralRing(t_sec, cx, cy, total_gain);
-    }
+        RenderBaseRings(t_sec, cx, cy, total_gain, intro_u);
+        if (!weather_mode_ && recipe_.motif_mode == MotifMode::kNeonDoodle) {
+            RenderDoodleMotif(t_sec, cx, cy, total_gain * std::min(1.0f, intro_u * 2.5f));
+        } else if (!weather_mode_ && recipe_.motif_mode == MotifMode::kPixelArt) {
+            RenderPixelArtMotif(t_sec, cx, cy, total_gain * std::min(1.0f, intro_u * 2.5f));
+        } else {
+            RenderEdges3D(t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
+            RenderPointCloud(dt, t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
+            RenderIntroSpiralRing(t_sec, cx, cy, total_gain);
+        }
 
-    RenderHeroOverlays(t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
-    UpdateAndRenderAmbient(dt, t_sec, total_gain, now_ms);
-    UpdateAndRenderFireworks(dt, total_gain);
-    UpdateAndRenderLightning(dt, total_gain);
-    UpdateAndRenderGhostPop(dt, (kWidth / 2) + burn_dx, (kHeight / 2) + 16 + burn_dy, total_gain);
+        RenderHeroOverlays(t_sec, cosY, sinY, cx, cy, total_gain, now_ms);
+        UpdateAndRenderAmbient(dt, t_sec, total_gain, now_ms);
+        UpdateAndRenderFireworks(dt, total_gain);
+        UpdateAndRenderLightning(dt, total_gain);
+        UpdateAndRenderGhostPop(dt, cx, center_cy + 16, total_gain);
+    }
 }
 
 }  // namespace holofest

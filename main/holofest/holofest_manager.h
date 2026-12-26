@@ -57,15 +57,17 @@ public:
     void HandleDoubleTapAt(float fx, float fy);
     void HandleBlow();
 
-    // Live Holographic Weather & 3 Display Modes ("festival" | "weather" | "alternate")
+    // Live Holographic Weather, Dedicated 3D Clock, ElectronBot Particle Pet & Display Modes
     bool SwitchView(const std::string& view_name, bool ensure_stage_visible = true,
                     std::string* out_view = nullptr);
     bool SetDisplayMode(const std::string& mode, int interval_sec = -1);
+    void SetVoicePetEnabled(bool enabled);
     bool SetWeatherCity(const std::string& city, bool use_manual_coords = false, double lat = 0.0,
                         double lon = 0.0, bool refresh_now = true);
     bool PreviewWeather(const std::string& condition_or_live, std::string* out_label = nullptr);
     void RequestWeatherRefresh();
     WeatherData GetWeatherData() const { return weather_.GetData(); }
+    void OnEmotionChanged(const char* emotion);
 
     // HoloFest Studio DIY APIs
     void PreviewRecipe(std::shared_ptr<SceneRecipe> recipe);
@@ -109,7 +111,9 @@ private:
     void OnWeatherUpdated(const WeatherData& data, bool coords_resolved);
     void GetCurrentCalendarDate(int& year, int& month, int& day) const;
 
-    enum class ActiveView : uint8_t { kFestival = 0, kWeather = 1 };
+    enum class ActiveView : uint8_t { kFestival = 0, kWeather = 1, kClock = 2, kPet = 3 };
+    static const char* ViewIdString(ActiveView v);
+    void RestoreActiveViewOnStage(bool immediate);
 
     HoloFestConfig config_;
     SceneSlotStore slots_;
@@ -133,6 +137,10 @@ private:
     ActiveView active_view_ = ActiveView::kFestival;
     bool weather_preview_active_ = false;
     WeatherCondition weather_preview_cond_ = WeatherCondition::kSunnyDay;
+    HoloRenderer::PetEmotion pet_emotion_ = HoloRenderer::PetEmotion::kNeutral;
+    bool voice_speaking_ = false;
+    bool voice_pet_active_ = false;
+    int64_t voice_pet_restore_at_ms_ = 0;
     int64_t last_alternate_switch_ms_ = 0;
     bool services_started_ = false;
     int last_auto_day_key_ = -1;

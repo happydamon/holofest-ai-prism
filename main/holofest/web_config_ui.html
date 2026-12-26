@@ -81,25 +81,40 @@ textarea{width:100%;min-height:84px;resize:vertical;font-family:ui-monospace,Con
     </div>
 
     <div class="card">
-      <h2>🌤️ 实时全息天气与显示模式 <span id="wxLiveBadge">Open-Meteo 免 Key</span></h2>
+      <h2>🌤️ 全息视图、时钟、桌宠与实时天气 <span id="wxLiveBadge">Open-Meteo 免 Key</span></h2>
+      <div class="subhead">即时切换当前全息视图（上下滑屏 / KEY 三击也可循环切换）</div>
+      <div class="grid-sm" style="margin-bottom:8px">
+        <button id="vwFestival" onclick="switchView('festival')">🎋 节气节日</button>
+        <button id="vwWeather" onclick="switchView('weather')">🌤️ 实时天气</button>
+        <button id="vwClock" onclick="switchView('clock')">🕒 全息时钟</button>
+        <button id="vwPet" onclick="switchView('pet')">🤖 粒子桌宠</button>
+      </div>
       <div class="row">
         <div>
           <label id="wxSummary">城市天气加载中...</label>
-          <div class="hint" id="wxSubHint">上下滑屏可在「天气」与「节气节日」间即时切换</div>
+          <div class="hint" id="wxSubHint">桌宠视图下左右滑屏可预览 10 种 ElectronBot 粒子表情，轻敲/双击/吹气均有互动</div>
         </div>
         <div style="display:flex;gap:6px">
-          <button onclick="switchView('toggle')" id="btnSwitchView">切换到天气</button>
-          <button class="fx" onclick="refreshWeatherNow()">🔄 刷新</button>
+          <button class="fx" onclick="refreshWeatherNow()">🔄 刷新天气</button>
         </div>
       </div>
-      <div class="subhead">显示模式（断电记忆）</div>
+      <div class="subhead">固定播放 / 定时轮播模式（断电记忆）</div>
+      <div class="grid-3" style="margin-bottom:6px">
+        <button id="dmFestival" onclick="setDispMode('festival')">🎋 固定节气</button>
+        <button id="dmWeather" onclick="setDispMode('weather')">🌤️ 固定天气</button>
+        <button id="dmClock" onclick="setDispMode('clock')">🕒 固定时钟</button>
+      </div>
       <div class="grid-3" style="margin-bottom:8px">
-        <button id="dmFestival" onclick="setDispMode('festival')">🎋 节气节日</button>
-        <button id="dmWeather" onclick="setDispMode('weather')">🌤️ 仅天气</button>
-        <button id="dmAlternate" onclick="setDispMode('alternate')">🔁 交替轮播</button>
+        <button id="dmPet" onclick="setDispMode('pet')">🤖 固定桌宠</button>
+        <button id="dmAlternate" onclick="setDispMode('alternate')">🔁 节气+天气</button>
+        <button id="dmCycleAll" onclick="setDispMode('cycle_all')">✨ 节气+天气+时钟</button>
       </div>
       <div class="row">
-        <div><label>交替轮播停留时长（秒）</label><div class="hint">10–3600 秒，默认 30 秒</div></div>
+        <div><label>🤖 语音对话时自动弹出粒子桌宠表情</label><div class="hint">唤醒小智后自动切换为 ElectronBot 粒子大眼随情绪变化，对话结束自动还原</div></div>
+        <input type="checkbox" id="voicePetOn" checked onchange="saveVoicePet()">
+      </div>
+      <div class="row">
+        <div><label>轮播停留时长（秒）</label><div class="hint">10–3600 秒，默认 30 秒</div></div>
         <div class="num-pair">
           <input type="number" id="altSec" min="10" max="3600" value="30" style="width:76px">
           <button onclick="saveAltSec()">保存</button>
@@ -429,21 +444,29 @@ async function refresh(){
     document.getElementById('cdayMon').value=d.custom_day_month;
     document.getElementById('cdayDay').value=d.custom_day_day;
     document.getElementById('cdayName').value=d.custom_day_name||'纪念日';
-    // Weather & Display Mode sync
+    // Views, Display Modes & Weather sync
     const dm=d.display_mode||'festival', av=d.active_view||'festival';
+    const vwMap={festival:'节气视图',weather:'天气视图',clock:'全息时钟',pet:'粒子桌宠'};
+    document.getElementById('vwFestival').classList.toggle('active',av==='festival');
+    document.getElementById('vwWeather').classList.toggle('active',av==='weather');
+    document.getElementById('vwClock').classList.toggle('active',av==='clock');
+    document.getElementById('vwPet').classList.toggle('active',av==='pet');
     document.getElementById('dmFestival').classList.toggle('active',dm==='festival');
     document.getElementById('dmWeather').classList.toggle('active',dm==='weather');
+    document.getElementById('dmClock').classList.toggle('active',dm==='clock');
+    document.getElementById('dmPet').classList.toggle('active',dm==='pet');
     document.getElementById('dmAlternate').classList.toggle('active',dm==='alternate');
+    document.getElementById('dmCycleAll').classList.toggle('active',dm==='cycle_all'||dm==='cycle_full');
+    if(document.getElementById('voicePetOn'))document.getElementById('voicePetOn').checked=(d.voice_pet_enabled!==false);
     if(document.activeElement!==document.getElementById('altSec'))document.getElementById('altSec').value=d.alternate_interval_sec||30;
     if(document.activeElement!==document.getElementById('wxCity'))document.getElementById('wxCity').value=d.weather_city||'北京';
     document.getElementById('wxManual').checked=!!d.weather_use_manual_coords;
     document.getElementById('wxCoordRow').style.display=d.weather_use_manual_coords?'flex':'none';
     if(document.activeElement!==document.getElementById('wxLat'))document.getElementById('wxLat').value=(d.weather_lat??39.9042).toFixed(4);
     if(document.activeElement!==document.getElementById('wxLon'))document.getElementById('wxLon').value=(d.weather_lon??116.4074).toFixed(4);
-    document.getElementById('btnSwitchView').textContent=(av==='weather')?'切回节气节日':'切换到天气';
     const wxTxt=d.weather_valid?(`${d.weather_city} · ${Math.round(d.weather_temp_c)}°C · ${d.weather_condition_zh}`):(`${d.weather_city||'北京'} · 等待实时天气同步`);
     document.getElementById('wxSummary').textContent=wxTxt+(d.weather_preview?' (预览中)':'');
-    document.getElementById('wxLiveBadge').textContent=(av==='weather'?'当前：天气视图':'当前：节气视图');
+    document.getElementById('wxLiveBadge').textContent='当前：'+(vwMap[av]||'节气视图');
     ['sunny_day','clear_night','cloudy','rain','thunderstorm','snow','fog_wind'].forEach(k=>{
       const el=document.getElementById('wxPrev_'+k); if(el)el.classList.toggle('active',!!d.weather_preview&&d.weather_condition===k);
     });
@@ -456,7 +479,8 @@ async function setTheme(id,name){await api('/api/theme',{theme_id:id});toast('�
 async function fx(name){await api('/api/effect',{effect:name});toast('已触发特效：'+name);}
 async function switchView(v){await api('/api/view',{view:v});toast('已切换显示视图');refresh();}
 async function setDispMode(m){const sec=Math.max(10,Math.min(3600,+altSec.value||30));await api('/api/display_mode',{mode:m,interval_sec:sec});toast('显示模式已更新');refresh();}
-async function saveAltSec(){await setDispMode(state.display_mode||'alternate');}
+async function saveVoicePet(){await api('/api/display_mode',{voice_pet_enabled:voicePetOn.checked});toast(voicePetOn.checked?'已开启语音自动粒子表情':'已关闭语音自动粒子表情');}
+async function saveAltSec(){await setDispMode(state.display_mode||'cycle_all');}
 function toggleManualCoords(){wxCoordRow.style.display=wxManual.checked?'flex':'none';}
 async function saveWeatherCity(){
   await api('/api/weather/config',{city:wxCity.value.trim()||'北京',use_manual_coords:wxManual.checked,lat:+wxLat.value||39.9042,lon:+wxLon.value||116.4074,refresh:true});

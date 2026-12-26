@@ -532,7 +532,12 @@ esp_err_t WebConfigServer::HandlePostDisplayMode(httpd_req_t* req) {
     }
     const cJSON* jm = cJSON_GetObjectItemCaseSensitive(root, "mode");
     const cJSON* ji = cJSON_GetObjectItemCaseSensitive(root, "interval_sec");
+    const cJSON* jvp = cJSON_GetObjectItemCaseSensitive(root, "voice_pet_enabled");
     bool ok = false;
+    if (cJSON_IsBool(jvp)) {
+        HoloFestManager::GetInstance().SetVoicePetEnabled(cJSON_IsTrue(jvp));
+        ok = true;
+    }
     if (cJSON_IsString(jm) && jm->valuestring != nullptr) {
         const int sec = cJSON_IsNumber(ji) ? ji->valueint : -1;
         ok = HoloFestManager::GetInstance().SetDisplayMode(jm->valuestring, sec);

@@ -424,6 +424,7 @@ uint32_t HoloFestStage::WeatherAccentColor(WeatherCondition cond) const {
 }
 
 void HoloFestStage::CommitRecipeLocked(const SceneRecipe& recipe) {
+    content_mode_ = StageContent::kFestival;
     showing_weather_ = false;
     *active_recipe_ = recipe;
     if (renderer_) {
@@ -431,10 +432,12 @@ void HoloFestStage::CommitRecipeLocked(const SceneRecipe& recipe) {
     }
     UpdateFooterPlaque();
     UpdateArtisticClock(esp_timer_get_time() / 1000, true);
+    UpdateHudFade(0.033f, esp_timer_get_time() / 1000, true);
 }
 
 void HoloFestStage::CommitWeatherLocked(const WeatherData& data, bool is_preview,
                                         WeatherCondition preview_cond, bool reset_intro) {
+    content_mode_ = StageContent::kWeather;
     showing_weather_ = true;
     active_weather_ = data;
     weather_is_preview_ = is_preview;
@@ -445,6 +448,34 @@ void HoloFestStage::CommitWeatherLocked(const WeatherData& data, bool is_preview
     }
     UpdateFooterPlaque();
     UpdateArtisticClock(esp_timer_get_time() / 1000, true);
+    UpdateHudFade(0.033f, esp_timer_get_time() / 1000, true);
+}
+
+void HoloFestStage::CommitClockLocked(bool reset_intro) {
+    content_mode_ = StageContent::kClock;
+    showing_weather_ = false;
+    if (renderer_) {
+        renderer_->ConfigureClock(reset_intro);
+    }
+    UpdateFooterPlaque();
+    UpdateHudFade(0.033f, esp_timer_get_time() / 1000, true);
+}
+
+void HoloFestStage::CommitPetLocked(HoloRenderer::PetEmotion emotion, bool speaking,
+                                    bool reset_intro) {
+    content_mode_ = StageContent::kPet;
+    showing_weather_ = false;
+    active_pet_emo_ = emotion;
+    active_pet_speaking_ = speaking;
+    if (renderer_) {
+        if (reset_intro || renderer_->ActiveSceneMode() != HoloRenderer::SceneMode::kPet) {
+            renderer_->ConfigurePet(emotion, reset_intro);
+        }
+        renderer_->SetPetEmotion(emotion, speaking);
+    }
+    UpdateFooterPlaque();
+    UpdateArtisticClock(esp_timer_get_time() / 1000, true);
+    UpdateHudFade(0.033f, esp_timer_get_time() / 1000, true);
 }
 
 void HoloFestStage::ApplyRecipe(const SceneRecipe& recipe, bool immediate) {
@@ -453,6 +484,7 @@ void HoloFestStage::ApplyRecipe(const SceneRecipe& recipe, bool immediate) {
     if (!lock) return;
 
     has_pending_weather_ = false;
+    has_pending_switch_ = false;
     WakeHudLocked(esp_timer_get_time() / 1000, 3000);
     if (immediate || !visible_) {
         has_pending_recipe_ = false;
@@ -476,9 +508,10 @@ void HoloFestStage::ApplyWeather(const WeatherData& data, bool is_preview,
 
     const WeatherCondition eff_new = is_preview ? preview_cond : data.condition;
     const WeatherCondition eff_old = weather_is_preview_ ? weather_preview_cond_ : active_weather_.condition;
-    const bool same_scene = showing_weather_ && (eff_new == eff_old);
+    const bool same_scene = (content_mode_ == StageContent::kWeather) && (eff_new == eff_old);
 
     has_pending_recipe_ = false;
+    has_pending_switch_ = false;
     WakeHudLocked(esp_timer_get_time() / 1000, 3000);
     if (immediate || !visible_ || same_scene) {
         has_pending_weather_ = false;
@@ -497,6 +530,62 @@ void HoloFestStage::ApplyWeather(const WeatherData& data, bool is_preview,
     pending_weather_reset_intro_ = true;
     has_pending_weather_ = true;
     fade_phase_ = FadePhase::kFadeOut;
+}
+
+void HoloFestStage::ApplyClock(bool immediate) {
+    if (display_ == nullptr || root_ == nullptr) return;
+    DisplayLockGuard lock(display_);
+    if (!lock) return;
+
+    has_pending_recipe_ = false;
+    has_pending_weather_ = false;
+    WakeHudLocked(esp_timer_get_time() / 1000, 3000);
+    if (immediate || !visible_ || content_mode_ == StageContent::kClock) {
+        has_pending_switch_ = false;
+        fade_phase_ = FadePhase::kSteady;
+        fade_gain_ = 1.0f;
+        CommitClockLocked(content_mode_ != StageContent::kClock);
+        if (visible_) RenderFrame();
+        return;
+    }
+    pending_content_mode_ = StageContent::kClock;
+    has_pending_switch_ = true;
+    fade_phase_ = FadePhase::kFadeOut;
+}
+
+void HoloFestStage::ApplyPet(HoloRenderer::PetEmotion emotion, bool speaking, bool immediate) {
+    if (display_ == nullptr || root_ == nullptr) return;
+    DisplayLockGuard lock(display_);
+    if (!lock) return;
+
+    has_pending_recipe_ = false;
+    has_pending_weather_ = false;
+    WakeHudLocked(esp_timer_get_time() / 1000, 3000);
+    if (immediate || !visible_ || content_mode_ == StageContent::kPet) {
+        has_pending_switch_ = false;
+        fade_phase_ = FadePhase::kSteady;
+        fade_gain_ = 1.0f;
+        CommitPetLocked(emotion, speaking, content_mode_ != StageContent::kPet);
+        if (visible_) RenderFrame();
+        return;
+    }
+    pending_content_mode_ = StageContent::kPet;
+    pending_pet_emo_ = emotion;
+    pending_pet_speaking_ = speaking;
+    has_pending_switch_ = true;
+    fade_phase_ = FadePhase::kFadeOut;
+}
+
+void HoloFestStage::UpdatePetEmotion(HoloRenderer::PetEmotion emotion, bool speaking) {
+    if (display_ == nullptr || root_ == nullptr) return;
+    DisplayLockGuard lock(display_);
+    if (!lock) return;
+    active_pet_emo_ = emotion;
+    active_pet_speaking_ = speaking;
+    if (content_mode_ == StageContent::kPet && renderer_) {
+        renderer_->SetPetEmotion(emotion, speaking);
+        UpdateFooterPlaque();
+    }
 }
 
 void HoloFestStage::TriggerEffect(EffectType effect) {
@@ -603,7 +692,9 @@ void HoloFestStage::UpdateHudFade(float dt_sec, int64_t now_ms, bool force) {
     last_hud_opa_ = opa;
 
     if (clock_img_ != nullptr) {
-        if (hud_mode_ != HudMode::kOff && clock_time_valid_ && opa > 0) {
+        // Hide the small side mini-clock when showing the dedicated full-size 3D Clock view!
+        if (hud_mode_ != HudMode::kOff && content_mode_ != StageContent::kClock &&
+            clock_time_valid_ && opa > 0) {
             lv_obj_clear_flag(clock_img_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_set_style_opa(clock_img_, opa, 0);
         } else {
@@ -788,7 +879,7 @@ void HoloFestStage::UpdateArtisticClock(int64_t now_ms, bool force) {
                                                                          : active_weather_.condition)
                                 : active_recipe_->primary_color;
     RenderClockVector(tm_now.tm_hour, tm_now.tm_min, colon_phase == 0, accent);
-    if (hud_mode_ != HudMode::kOff && last_hud_opa_ > 0) {
+    if (hud_mode_ != HudMode::kOff && content_mode_ != StageContent::kClock && last_hud_opa_ > 0) {
         lv_obj_clear_flag(clock_img_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_invalidate(clock_img_);
     } else {
@@ -801,6 +892,43 @@ void HoloFestStage::UpdateFooterPlaque() {
 
     std::string vert;
     int lines = 0;
+
+    if (content_mode_ == StageContent::kClock) {
+        static constexpr const char* kWeekZh[7] = {
+            "星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六",
+        };
+        time_t now = std::time(nullptr);
+        struct tm tm_now = {};
+        localtime_r(&now, &tm_now);
+        const char* wk = (tm_now.tm_wday >= 0 && tm_now.tm_wday < 7) ? kWeekZh[tm_now.tm_wday] : "星辰";
+        if (seal_label_ != nullptr) {
+            lv_label_set_text(seal_label_, "时");
+        }
+        AppendVerticalLines(vert, wk, lines, 4);
+        AppendVerticalLines(vert, "·", lines, 9);
+        AppendVerticalLines(vert, "浮光星仪", lines, 9);
+        if (footer_glow_label_ != nullptr) {
+            lv_obj_set_style_text_color(footer_glow_label_, lv_color_hex(0x22D3EE), 0);
+            lv_label_set_text(footer_glow_label_, vert.c_str());
+        }
+        lv_label_set_text(footer_label_, vert.c_str());
+        return;
+    }
+
+    if (content_mode_ == StageContent::kPet) {
+        if (seal_label_ != nullptr) {
+            lv_label_set_text(seal_label_, "智");
+        }
+        AppendVerticalLines(vert, "小智", lines, 3);
+        AppendVerticalLines(vert, "·", lines, 9);
+        AppendVerticalLines(vert, HoloRenderer::PetEmotionNameZh(active_pet_emo_), lines, 9);
+        if (footer_glow_label_ != nullptr) {
+            lv_obj_set_style_text_color(footer_glow_label_, lv_color_hex(0x38BDF8), 0);
+            lv_label_set_text(footer_glow_label_, vert.c_str());
+        }
+        lv_label_set_text(footer_label_, vert.c_str());
+        return;
+    }
 
     if (showing_weather_) {
         const WeatherCondition eff =
@@ -890,7 +1018,14 @@ void HoloFestStage::RenderFrame() {
     if (fade_phase_ == FadePhase::kFadeOut) {
         fade_gain_ = std::max(0.0f, fade_gain_ - dt * 5.8f);
         if (fade_gain_ <= 0.02f) {
-            if (has_pending_weather_) {
+            if (has_pending_switch_) {
+                if (pending_content_mode_ == StageContent::kClock) {
+                    CommitClockLocked(true);
+                } else if (pending_content_mode_ == StageContent::kPet) {
+                    CommitPetLocked(pending_pet_emo_, pending_pet_speaking_, true);
+                }
+                has_pending_switch_ = false;
+            } else if (has_pending_weather_) {
                 CommitWeatherLocked(pending_weather_, pending_weather_preview_,
                                     pending_weather_cond_, pending_weather_reset_intro_);
                 has_pending_weather_ = false;

@@ -46,6 +46,9 @@ public:
     void ApplyRecipe(const SceneRecipe& recipe, bool immediate = false);
     void ApplyWeather(const WeatherData& data, bool is_preview, WeatherCondition preview_cond,
                       bool immediate = false);
+    void ApplyClock(bool immediate = false);
+    void ApplyPet(HoloRenderer::PetEmotion emotion, bool speaking, bool immediate = false);
+    void UpdatePetEmotion(HoloRenderer::PetEmotion emotion, bool speaking);
     void TriggerEffect(EffectType effect);
     void TriggerEffectAt(EffectType effect, float fx, float fy);
     void SetVoiceState(bool active, bool speaking, const char* status_text);
@@ -67,6 +70,8 @@ private:
     void CommitRecipeLocked(const SceneRecipe& recipe);
     void CommitWeatherLocked(const WeatherData& data, bool is_preview,
                              WeatherCondition preview_cond, bool reset_intro);
+    void CommitClockLocked(bool reset_intro);
+    void CommitPetLocked(HoloRenderer::PetEmotion emotion, bool speaking, bool reset_intro);
     uint32_t WeatherAccentColor(WeatherCondition cond) const;
     void RenderFrame();
     void UpdateArtisticClock(int64_t now_ms, bool force = false);
@@ -114,7 +119,15 @@ private:
     std::unique_ptr<SceneRecipe> pending_recipe_;
     bool has_pending_recipe_ = false;
 
+    enum class StageContent : uint8_t { kFestival = 0, kWeather = 1, kClock = 2, kPet = 3 };
+    StageContent content_mode_ = StageContent::kFestival;
+    StageContent pending_content_mode_ = StageContent::kFestival;
+    bool has_pending_switch_ = false;
     bool showing_weather_ = false;
+    HoloRenderer::PetEmotion active_pet_emo_ = HoloRenderer::PetEmotion::kNeutral;
+    bool active_pet_speaking_ = false;
+    HoloRenderer::PetEmotion pending_pet_emo_ = HoloRenderer::PetEmotion::kNeutral;
+    bool pending_pet_speaking_ = false;
     WeatherData active_weather_{};
     bool weather_is_preview_ = false;
     WeatherCondition weather_preview_cond_ = WeatherCondition::kSunnyDay;

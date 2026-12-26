@@ -70,8 +70,46 @@ void HoloFestManager::InitializeHardware(i2c_master_bus_handle_t i2c_bus, Displa
                                 OnWeatherUpdated(data, coords_resolved);
                             });
                         });
-    active_view_ = (cfg.display_mode == "weather") ? ActiveView::kWeather : ActiveView::kFestival;
+    if (cfg.display_mode == "weather") {
+        active_view_ = ActiveView::kWeather;
+    } else if (cfg.display_mode == "clock") {
+        active_view_ = ActiveView::kClock;
+    } else if (cfg.display_mode == "pet") {
+        active_view_ = ActiveView::kPet;
+    } else {
+        active_view_ = ActiveView::kFestival;
+    }
     last_alternate_switch_ms_ = esp_timer_get_time() / 1000;
+}
+
+const char* HoloFestManager::ViewIdString(ActiveView v) {
+    switch (v) {
+        case ActiveView::kWeather: return "weather";
+        case ActiveView::kClock:   return "clock";
+        case ActiveView::kPet:     return "pet";
+        default:                   return "festival";
+    }
+}
+
+void HoloFestManager::RestoreActiveViewOnStage(bool immediate) {
+    ActiveView target;
+    HoloRenderer::PetEmotion pet_emo;
+    SceneRecipe copy;
+    {
+        std::lock_guard<std::mutex> lock(theme_mutex_);
+        target = active_view_;
+        pet_emo = pet_emotion_;
+        if (active_recipe_) copy = *active_recipe_;
+    }
+    if (target == ActiveView::kWeather) {
+        PushWeatherToStage(immediate);
+    } else if (target == ActiveView::kClock) {
+        stage_.ApplyClock(immediate);
+    } else if (target == ActiveView::kPet) {
+        stage_.ApplyPet(pet_emo, false, immediate);
+    } else {
+        stage_.ApplyRecipe(copy, immediate);
+    }
 }
 
 void HoloFestManager::InitializeStageUi(lv_obj_t* parent, const lv_font_t* initial_font) {
@@ -94,6 +132,10 @@ void HoloFestManager::InitializeStageUi(lv_obj_t* parent, const lv_font_t* initi
     stage_.SetHudMode(cfg.hud_mode);
     if (cfg.display_mode == "weather") {
         PushWeatherToStage(true);
+    } else if (cfg.display_mode == "clock") {
+        stage_.ApplyClock(true);
+    } else if (cfg.display_mode == "pet") {
+        stage_.ApplyPet(HoloRenderer::PetEmotion::kNeutral, false, true);
     }
     stage_.SetVisible(cfg.stage_active);
 }
@@ -131,6 +173,42 @@ void HoloFestManager::StartServices() {
             status = "小智回复中...";
         }
         stage_.SetVoiceState(voice_active, speaking, status);
+
+        // Auto-pop ElectronBot Particle Pet face during active XiaoZhi voice sessions!
+        const bool vpet_on = config_.Get().voice_pet_enabled;
+        HoloRenderer::PetEmotion target_emo = HoloRenderer::PetEmotion::kNeutral;
+        bool should_show_pet = false;
+        {
+            std::lock_guard<std::mutex> lock(theme_mutex_);
+            voice_speaking_ = speaking;
+            if (voice_active && vpet_on && stage_.IsVisible()) {
+                voice_pet_active_ = true;
+                voice_pet_restore_at_ms_ = 0;
+                should_show_pet = true;
+                if (speaking) {
+                    target_emo = (pet_emotion_ == HoloRenderer::PetEmotion::kNeutral)
+                                     ? HoloRenderer::PetEmotion::kSpeaking
+                                     : pet_emotion_;
+                } else {
+                    target_emo = HoloRenderer::PetEmotion::kListening;
+                }
+            } else if (!voice_active) {
+                if (voice_pet_active_) {
+                    voice_pet_restore_at_ms_ = (esp_timer_get_time() / 1000) + 2200;
+                }
+                if (active_view_ == ActiveView::kPet) {
+                    target_emo = HoloRenderer::PetEmotion::kNeutral;
+                    should_show_pet = true;
+                }
+            }
+        }
+        if (should_show_pet) {
+            Application::GetInstance().Schedule([this, target_emo, speaking]() {
+                if (stage_.IsVisible()) {
+                    stage_.ApplyPet(target_emo, speaking, true);
+                }
+            });
+        }
     });
 
     web_server_.RegisterNetworkEvents();
@@ -174,8 +252,27 @@ void HoloFestManager::OnCalendarTimer(void* arg) {
 void HoloFestManager::OnAlternateTimer(void* arg) {
     auto* self = static_cast<HoloFestManager*>(arg);
     if (self == nullptr || !self->stage_.IsVisible()) return;
+
+    const int64_t now_ms = esp_timer_get_time() / 1000;
+    bool restore_from_vpet = false;
+    {
+        std::lock_guard<std::mutex> lock(self->theme_mutex_);
+        if (self->voice_pet_active_ && self->voice_pet_restore_at_ms_ > 0 &&
+            now_ms >= self->voice_pet_restore_at_ms_) {
+            self->voice_pet_active_ = false;
+            self->voice_pet_restore_at_ms_ = 0;
+            restore_from_vpet = true;
+        }
+    }
+    if (restore_from_vpet) {
+        Application::GetInstance().Schedule([self]() { self->RestoreActiveViewOnStage(false); });
+        return;
+    }
+
     const auto cfg = self->config_.Get();
-    if (cfg.display_mode != "alternate") return;
+    const bool is_carousel = (cfg.display_mode == "alternate" || cfg.display_mode == "cycle_all" ||
+                              cfg.display_mode == "cycle_full");
+    if (!is_carousel) return;
 
     const auto dev_state = Application::GetInstance().GetDeviceState();
     if (dev_state == kDeviceStateListening || dev_state == kDeviceStateSpeaking ||
@@ -183,16 +280,32 @@ void HoloFestManager::OnAlternateTimer(void* arg) {
         return;  // Do not interrupt active voice session
     }
 
-    const int64_t now_ms = esp_timer_get_time() / 1000;
     int64_t last_ms = 0;
+    ActiveView cur_view = ActiveView::kFestival;
     {
         std::lock_guard<std::mutex> lock(self->theme_mutex_);
+        if (self->voice_pet_active_) return;
         last_ms = self->last_alternate_switch_ms_;
+        cur_view = self->active_view_;
     }
     if (now_ms - last_ms < static_cast<int64_t>(cfg.alternate_interval_sec) * 1000LL) {
         return;
     }
-    Application::GetInstance().Schedule([self]() { self->SwitchView("toggle", false); });
+    std::string next_view = "weather";
+    if (cfg.display_mode == "alternate") {
+        next_view = (cur_view == ActiveView::kFestival) ? "weather" : "festival";
+    } else if (cfg.display_mode == "cycle_all") {
+        if (cur_view == ActiveView::kFestival) next_view = "weather";
+        else if (cur_view == ActiveView::kWeather) next_view = "clock";
+        else next_view = "festival";
+    } else {  // "cycle_full": festival -> weather -> clock -> pet -> festival
+        if (cur_view == ActiveView::kFestival) next_view = "weather";
+        else if (cur_view == ActiveView::kWeather) next_view = "clock";
+        else if (cur_view == ActiveView::kClock) next_view = "pet";
+        else next_view = "festival";
+    }
+    Application::GetInstance().Schedule(
+        [self, next_view]() { self->SwitchView(next_view, false); });
 }
 
 void HoloFestManager::GetCurrentCalendarDate(int& year, int& month, int& day) const {
@@ -298,22 +411,32 @@ bool HoloFestManager::SwitchView(const std::string& view_name, bool ensure_stage
         } else if (view_name == "festival" || view_name == "term" || view_name == "节气" ||
                    view_name == "节日" || view_name == "节气节日") {
             target = ActiveView::kFestival;
+        } else if (view_name == "clock" || view_name == "time" || view_name == "时钟" ||
+                   view_name == "全息时钟" || view_name == "表盘") {
+            target = ActiveView::kClock;
+        } else if (view_name == "pet" || view_name == "robot" || view_name == "桌宠" ||
+                   view_name == "粒子桌宠" || view_name == "表情" || view_name == "小智表情") {
+            target = ActiveView::kPet;
         } else if (view_name == "toggle" || view_name == "切换") {
-            target = (active_view_ == ActiveView::kFestival) ? ActiveView::kWeather
-                                                             : ActiveView::kFestival;
+            if (active_view_ == ActiveView::kFestival) target = ActiveView::kWeather;
+            else if (active_view_ == ActiveView::kWeather) target = ActiveView::kClock;
+            else if (active_view_ == ActiveView::kClock) target = ActiveView::kPet;
+            else target = ActiveView::kFestival;
         } else {
             ok = false;
             target = active_view_;
         }
         if (ok) {
             active_view_ = target;
+            voice_pet_active_ = false;
+            voice_pet_restore_at_ms_ = 0;
             last_alternate_switch_ms_ = esp_timer_get_time() / 1000;
         }
     }
     if (!ok) return false;
 
     if (out_view != nullptr) {
-        *out_view = (target == ActiveView::kWeather) ? "weather" : "festival";
+        *out_view = ViewIdString(target);
     }
 
     Application::GetInstance().Schedule([this, target, ensure_stage_visible]() {
@@ -322,18 +445,9 @@ bool HoloFestManager::SwitchView(const std::string& view_name, bool ensure_stage
             config_.UpdateStageActive(true);
             stage_.SetVisible(true);
         }
-        if (target == ActiveView::kWeather) {
-            PushWeatherToStage(was_hidden);
-        } else {
-            SceneRecipe copy;
-            {
-                std::lock_guard<std::mutex> lock(theme_mutex_);
-                if (active_recipe_) copy = *active_recipe_;
-            }
-            stage_.ApplyRecipe(copy, was_hidden);
-        }
+        RestoreActiveViewOnStage(was_hidden);
     });
-    ESP_LOGI(kTag, "Switched view -> %s", target == ActiveView::kWeather ? "weather" : "festival");
+    ESP_LOGI(kTag, "Switched view -> %s", ViewIdString(target));
     return true;
 }
 
@@ -343,10 +457,19 @@ bool HoloFestManager::SetDisplayMode(const std::string& mode, int interval_sec) 
         norm = "festival";
     } else if (mode == "天气" || mode == "仅天气" || mode == "only_weather") {
         norm = "weather";
+    } else if (mode == "时钟" || mode == "仅时钟" || mode == "only_clock") {
+        norm = "clock";
+    } else if (mode == "桌宠" || mode == "仅桌宠" || mode == "粒子表情" || mode == "only_pet") {
+        norm = "pet";
     } else if (mode == "交替" || mode == "轮播" || mode == "交替轮播" || mode == "both") {
         norm = "alternate";
+    } else if (mode == "三屏轮播" || mode == "节气天气时钟" || mode == "clock_weather_festival") {
+        norm = "cycle_all";
+    } else if (mode == "四屏轮播" || mode == "全部轮播" || mode == "all") {
+        norm = "cycle_full";
     }
-    if (norm != "festival" && norm != "weather" && norm != "alternate") {
+    if (norm != "festival" && norm != "weather" && norm != "clock" && norm != "pet" &&
+        norm != "alternate" && norm != "cycle_all" && norm != "cycle_full") {
         return false;
     }
 
@@ -360,12 +483,37 @@ bool HoloFestManager::SetDisplayMode(const std::string& mode, int interval_sec) 
 
     if (updated.display_mode == "weather") {
         SwitchView("weather", true);
+    } else if (updated.display_mode == "clock") {
+        SwitchView("clock", true);
+    } else if (updated.display_mode == "pet") {
+        SwitchView("pet", true);
     } else if (updated.display_mode == "festival") {
         SwitchView("festival", true);
     }
     ESP_LOGI(kTag, "Display mode -> %s (interval=%ds)", updated.display_mode.c_str(),
              updated.alternate_interval_sec);
     return true;
+}
+
+void HoloFestManager::SetVoicePetEnabled(bool enabled) {
+    config_.UpdateVoicePetEnabled(enabled);
+}
+
+void HoloFestManager::OnEmotionChanged(const char* emotion) {
+    if (emotion == nullptr || emotion[0] == '\0') return;
+    const auto parsed = HoloRenderer::ParsePetEmotion(emotion);
+    bool live_pet = false;
+    bool speaking = false;
+    {
+        std::lock_guard<std::mutex> lock(theme_mutex_);
+        pet_emotion_ = parsed;
+        live_pet = (active_view_ == ActiveView::kPet || voice_pet_active_);
+        speaking = voice_speaking_;
+    }
+    if (live_pet) {
+        Application::GetInstance().Schedule(
+            [this, parsed, speaking]() { stage_.UpdatePetEmotion(parsed, speaking); });
+    }
 }
 
 bool HoloFestManager::SetWeatherCity(const std::string& city, bool use_manual_coords, double lat,
@@ -451,22 +599,41 @@ void HoloFestManager::RequestWeatherRefresh() { weather_.RequestRefresh(); }
 void HoloFestManager::HandleHorizontalSwipe(int delta) {
     ActiveView cur_view;
     WeatherCondition cur_cond;
+    HoloRenderer::PetEmotion cur_pet;
     {
         std::lock_guard<std::mutex> lock(theme_mutex_);
         cur_view = active_view_;
         cur_cond = weather_preview_active_ ? weather_preview_cond_ : weather_.GetData().condition;
+        cur_pet = pet_emotion_;
     }
     if (cur_view == ActiveView::kWeather) {
         const WeatherCondition next = WeatherService::NextCondition(cur_cond, delta);
         PreviewWeather(WeatherService::ConditionId(next));
+    } else if (cur_view == ActiveView::kPet) {
+        const auto next_emo = HoloRenderer::NextPetEmotion(cur_pet, delta);
+        {
+            std::lock_guard<std::mutex> lock(theme_mutex_);
+            pet_emotion_ = next_emo;
+        }
+        stage_.UpdatePetEmotion(next_emo, next_emo == HoloRenderer::PetEmotion::kSpeaking);
+        ShowStatusToast(std::string("桌宠：") + HoloRenderer::PetEmotionNameZh(next_emo), 1400);
+    } else if (cur_view == ActiveView::kClock) {
+        TriggerEffect(EffectType::kSparkle, false);
     } else {
         CycleTheme(delta);
     }
 }
 
 void HoloFestManager::HandleVerticalSwipe(int /*delta*/) {
-    // Up/down swipe in ANY mode immediately toggles between Weather and Festival/Solar-Term views!
-    SwitchView("toggle", true);
+    // Up/down swipe in ANY mode immediately cycles Festival -> Weather -> Clock -> Pet!
+    std::string next_view;
+    if (SwitchView("toggle", true, &next_view)) {
+        const char* zh = "节气节日";
+        if (next_view == "weather") zh = "实时天气";
+        else if (next_view == "clock") zh = "全息时钟";
+        else if (next_view == "pet") zh = "粒子桌宠";
+        ShowStatusToast(std::string("视图：") + zh, 1400);
+    }
 }
 
 bool HoloFestManager::SwitchTheme(const std::string& theme_id_or_auto,
@@ -671,9 +838,18 @@ void HoloFestManager::HandleTap() {
 void HoloFestManager::HandleTapAt(float fx, float fy) {
     if (!stage_.IsVisible()) return;
     EffectType eff = EffectType::kSparkle;
+    bool cycle_pet_emo = false;
+    HoloRenderer::PetEmotion next_pet_emo = HoloRenderer::PetEmotion::kNeutral;
     {
         std::lock_guard<std::mutex> lock(theme_mutex_);
-        if (active_view_ == ActiveView::kWeather) {
+        if (voice_pet_active_ || active_view_ == ActiveView::kPet) {
+            next_pet_emo = HoloRenderer::NextPetEmotion(pet_emotion_, 1);
+            pet_emotion_ = next_pet_emo;
+            cycle_pet_emo = true;
+            eff = EffectType::kSparkle;
+        } else if (active_view_ == ActiveView::kClock) {
+            eff = EffectType::kSparkle;
+        } else if (active_view_ == ActiveView::kWeather) {
             const WeatherCondition c =
                 weather_preview_active_ ? weather_preview_cond_ : weather_.GetData().condition;
             eff = (c == WeatherCondition::kThunderstorm) ? EffectType::kThunder
@@ -681,6 +857,10 @@ void HoloFestManager::HandleTapAt(float fx, float fy) {
         } else if (active_recipe_) {
             eff = active_recipe_->tap_effect;
         }
+    }
+    if (cycle_pet_emo) {
+        stage_.UpdatePetEmotion(next_pet_emo, next_pet_emo == HoloRenderer::PetEmotion::kSpeaking);
+        ShowStatusToast(std::string("桌宠：") + HoloRenderer::PetEmotionNameZh(next_pet_emo), 1400);
     }
     stage_.TriggerEffectAt(eff, fx, fy);
 }
@@ -695,7 +875,10 @@ void HoloFestManager::HandleDoubleTapAt(float fx, float fy) {
     EffectType eff = EffectType::kFireworks;
     {
         std::lock_guard<std::mutex> lock(theme_mutex_);
-        if (active_view_ == ActiveView::kWeather) {
+        if (voice_pet_active_ || active_view_ == ActiveView::kPet ||
+            active_view_ == ActiveView::kClock) {
+            eff = EffectType::kFireworks;
+        } else if (active_view_ == ActiveView::kWeather) {
             const WeatherCondition c =
                 weather_preview_active_ ? weather_preview_cond_ : weather_.GetData().condition;
             if (c == WeatherCondition::kThunderstorm) eff = EffectType::kThunder;
@@ -714,8 +897,9 @@ void HoloFestManager::HandleBlow() {
     EffectType eff = EffectType::kWindBlow;
     {
         std::lock_guard<std::mutex> lock(theme_mutex_);
-        if (active_view_ == ActiveView::kWeather) {
-            eff = EffectType::kWindBlow;  // Scatter clouds, rain, snow, or mist!
+        if (voice_pet_active_ || active_view_ == ActiveView::kPet ||
+            active_view_ == ActiveView::kClock || active_view_ == ActiveView::kWeather) {
+            eff = EffectType::kWindBlow;  // Scatter clouds, clock stardust, or startle pet!
         } else if (active_recipe_) {
             eff = active_recipe_->blow_effect;
         }
@@ -865,10 +1049,10 @@ cJSON* HoloFestManager::BuildMcpStatusJson() const {
     const std::string ip_url = web_server_.IpUrl();
 
     cJSON* root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "active_view",
-                            cur_view == ActiveView::kWeather ? "weather" : "festival");
+    cJSON_AddStringToObject(root, "active_view", ViewIdString(cur_view));
     cJSON_AddStringToObject(root, "display_mode", cfg.display_mode.c_str());
     cJSON_AddNumberToObject(root, "alternate_interval_sec", cfg.alternate_interval_sec);
+    cJSON_AddBoolToObject(root, "voice_pet_enabled", cfg.voice_pet_enabled);
     cJSON_AddStringToObject(root, "active_theme_id", act_id.c_str());
     cJSON_AddStringToObject(root, "active_theme_name", act_name.c_str());
     cJSON_AddStringToObject(root, "theme_mode", cfg.theme_mode.c_str());
@@ -933,10 +1117,10 @@ cJSON* HoloFestManager::BuildWebStatusJson() const {
     cJSON* root = cJSON_CreateObject();
     if (root == nullptr) return nullptr;
 
-    cJSON_AddStringToObject(root, "active_view",
-                            cur_view == ActiveView::kWeather ? "weather" : "festival");
+    cJSON_AddStringToObject(root, "active_view", ViewIdString(cur_view));
     cJSON_AddStringToObject(root, "display_mode", cfg.display_mode.c_str());
     cJSON_AddNumberToObject(root, "alternate_interval_sec", cfg.alternate_interval_sec);
+    cJSON_AddBoolToObject(root, "voice_pet_enabled", cfg.voice_pet_enabled);
     cJSON_AddStringToObject(root, "weather_city", cfg.weather_city.c_str());
     cJSON_AddNumberToObject(root, "weather_lat", cfg.weather_lat);
     cJSON_AddNumberToObject(root, "weather_lon", cfg.weather_lon);

@@ -111,15 +111,16 @@ void RegisterHoloFestMcpTools(McpServer& mcp_server) {
     // 5. self.holofest.switch_view(view)
     mcp_server.AddTool(
         "self.holofest.switch_view",
-        "Immediately switch the HoloFest holographic prism view between live weather and festival/solar-term. "
-        "Values for 'view': 'weather' (看看天气/切换到天气/显示天气), 'festival' (切回节气/切回节日/看节气), "
-        "or 'toggle' (切换视图).",
+        "Immediately switch the HoloFest holographic prism view between festival/solar-term, live weather, "
+        "dedicated 3D holographic clock, and ElectronBot-style particle pet face. "
+        "Values for 'view': 'festival' (切回节气/节日), 'weather' (看看天气/切到天气), "
+        "'clock' (看看时钟/全息时钟/切到表盘), 'pet' (看看桌宠/粒子表情/小智表情), or 'toggle' (循环切换视图).",
         PropertyList({Property("view", kPropertyTypeString)}),
         [](const PropertyList& properties) -> ToolResult {
             const std::string view = properties["view"].value<std::string>();
             std::string active_view;
             if (!HoloFestManager::GetInstance().SwitchView(view, true, &active_view)) {
-                return std::unexpected("Invalid view: " + view + ". Use 'weather', 'festival', or 'toggle'.");
+                return std::unexpected("Invalid view: " + view + ". Use 'festival', 'weather', 'clock', 'pet', or 'toggle'.");
             }
             cJSON* obj = cJSON_CreateObject();
             cJSON_AddBoolToObject(obj, "ok", true);
@@ -140,10 +141,12 @@ void RegisterHoloFestMcpTools(McpServer& mcp_server) {
     // 6. self.holofest.set_display_mode(mode, interval_sec)
     mcp_server.AddTool(
         "self.holofest.set_display_mode",
-        "Set HoloFest persistent display mode and optional rotation interval. "
-        "'mode': 'festival' (只显示节气节日), 'weather' (只显示天气), or 'alternate' (天气和节气节日交替轮播). "
-        "'interval_sec' (optional integer 10..3600, default 30): seconds to stay on each view in alternate mode. "
-        "Use when user says '只显示天气', '只显示节日', '天气和节日每30秒交替显示', '每分钟轮播天气和节气'.",
+        "Set HoloFest persistent display mode and optional carousel interval. "
+        "'mode': 'festival' (只显示节气节日), 'weather' (只显示天气), 'clock' (只显示全息时钟), "
+        "'pet' (只显示粒子桌宠), 'alternate' (天气和节气交替轮播), 'cycle_all' (节气/天气/时钟三屏轮播), "
+        "or 'cycle_full' (节气/天气/时钟/桌宠四屏全轮播). "
+        "'interval_sec' (optional integer 10..3600, default 30): seconds per view in carousel mode. "
+        "Use when user says '只显示时钟', '时钟天气和节气轮播', '常驻粒子桌宠', '天气和节日每30秒交替显示'.",
         PropertyList({Property("mode", kPropertyTypeString),
                       Property("interval_sec", kPropertyTypeInteger, 30, 10, 3600)}),
         [](const PropertyList& properties) -> ToolResult {
@@ -152,7 +155,7 @@ void RegisterHoloFestMcpTools(McpServer& mcp_server) {
             auto& mgr = HoloFestManager::GetInstance();
             if (!mgr.SetDisplayMode(mode, interval)) {
                 return std::unexpected("Invalid display mode: " + mode +
-                                       ". Use 'festival', 'weather', or 'alternate'.");
+                                       ". Use 'festival', 'weather', 'clock', 'pet', 'alternate', 'cycle_all', or 'cycle_full'.");
             }
             const auto cfg = mgr.GetSettings();
             cJSON* obj = cJSON_CreateObject();

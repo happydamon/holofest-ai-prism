@@ -33,8 +33,10 @@ struct HoloFestSettings {
     std::string custom_day_name = "纪念日";
 
     // Display mode & live weather (incremental; default keeps existing festival behavior!)
-    std::string display_mode = "festival";  // "festival" (default) | "weather" | "alternate"
+    // "festival" | "weather" | "clock" | "pet" | "alternate" | "cycle_all" | "cycle_full"
+    std::string display_mode = "festival";
     int alternate_interval_sec = 30;        // 10..3600 seconds
+    bool voice_pet_enabled = true;          // Auto-show ElectronBot particle face during XiaoZhi voice
     std::string weather_city = "北京";
     double weather_lat = 39.9042;
     double weather_lon = 116.4074;
@@ -61,6 +63,7 @@ public:
                                    int blow_sensitivity);
     HoloFestSettings UpdateCustomDay(bool enabled, int month, int day, const std::string& name);
     HoloFestSettings UpdateDisplayMode(const std::string& display_mode, int alternate_interval_sec);
+    HoloFestSettings UpdateVoicePetEnabled(bool enabled);
     HoloFestSettings UpdateWeatherLocation(const std::string& city, double lat, double lon,
                                            bool use_manual_coords);
 

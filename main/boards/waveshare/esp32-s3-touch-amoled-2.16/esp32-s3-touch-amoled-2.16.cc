@@ -15,6 +15,7 @@
 #include "holofest/holofest_mcp.h"
 
 #include <atomic>
+#include <cstring>
 #include <esp_log.h>
 #include <esp_timer.h>
 #include <esp_lcd_panel_vendor.h>
@@ -35,7 +36,7 @@ public:
         WriteReg(0x22, 0b110); // PWRON > OFFLEVEL as POWEROFF Source enable
         WriteReg(0x27, 0x10);  // hold 6s to power off, IRQLEVEL = 1.0s
 
-        // Enable PKEY short press (bit 2 = 0x04) & long press (bit 3 = 0x08) IRQ latches for PWR button
+        // Enable PKEY long press (bit 2 = 0x04) & short press (bit 3 = 0x08) IRQ latches for PWR button
         WriteReg(0x41, ReadReg(0x41) | 0x0C);
         WriteReg(0x49, 0x0F);  // Clear any stale boot-time PKEY flags
 
@@ -61,7 +62,7 @@ public:
         WriteReg(0x63, 0x01); // set Main battery term charge current to 25mA
     }
 
-    // Read & clear latched AXP2101 PWR key IRQ flags (bit 2 = PKEY_SHORT, bit 3 = PKEY_LONG)
+    // Read & clear latched AXP2101 PWR key IRQ flags (bit 2 = 0x04 PKEY_LONG, bit 3 = 0x08 PKEY_SHORT)
     uint8_t PollPowerKeyEvents() {
         uint8_t st = ReadReg(0x49);
         uint8_t pkey = st & 0x0C;
@@ -170,9 +171,24 @@ public:
         }
     }
 
+    virtual bool SetEmotion(const char* emotion) override {
+        bool ok = SpiLcdDisplay::SetEmotion(emotion);
+        holofest::HoloFestManager::GetInstance().OnEmotionChanged(emotion);
+        return ok;
+    }
+
     virtual void SetChatMessage(const char* role, const char* content) override {
         SpiLcdDisplay::SetChatMessage(role, content);
+        AppendNativeChatBubble(role, content);
         holofest::HoloFestManager::GetInstance().OnChatMessage(role, content);
+    }
+
+    virtual void ClearChatMessages() override {
+        SpiLcdDisplay::ClearChatMessages();
+        DisplayLockGuard lock(this);
+        if (chat_history_box_ != nullptr) {
+            lv_obj_clean(chat_history_box_);
+        }
     }
 
     virtual void SetTheme(Theme* theme) override {
@@ -203,6 +219,31 @@ public:
         lv_obj_set_width(notification_label_, kLabelWidth);
         lv_obj_align(status_label_, LV_ALIGN_CENTER, kLabelOffset, 0);
         lv_obj_align(notification_label_, LV_ALIGN_CENTER, kLabelOffset, 0);
+
+        // Enhance XiaoZhi native screen with a comfortable scrollable multi-turn chat log
+        // (strictly hidden behind pure-black HoloFest stage so themes remain 100% minimalist!).
+        if (emoji_box_ != nullptr) {
+            lv_obj_align(emoji_box_, LV_ALIGN_TOP_MID, 0, 56);
+        }
+        if (bottom_bar_ != nullptr) {
+            lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
+        }
+        chat_history_box_ = lv_obj_create(lv_screen_active());
+        lv_obj_set_size(chat_history_box_, 428, 250);
+        lv_obj_align(chat_history_box_, LV_ALIGN_BOTTOM_MID, 0, -24);
+        lv_obj_set_style_radius(chat_history_box_, 18, 0);
+        lv_obj_set_style_bg_color(chat_history_box_, lv_color_hex(0x070D19), 0);
+        lv_obj_set_style_bg_opa(chat_history_box_, 225, 0);
+        lv_obj_set_style_border_width(chat_history_box_, 1, 0);
+        lv_obj_set_style_border_color(chat_history_box_, lv_color_hex(0x1E293B), 0);
+        lv_obj_set_style_pad_all(chat_history_box_, 12, 0);
+        lv_obj_set_style_pad_row(chat_history_box_, 10, 0);
+        lv_obj_set_flex_flow(chat_history_box_, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(chat_history_box_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                              LV_FLEX_ALIGN_START);
+        lv_obj_set_scroll_dir(chat_history_box_, LV_DIR_VER);
+        lv_obj_set_scrollbar_mode(chat_history_box_, LV_SCROLLBAR_MODE_AUTO);
+
         lv_display_add_event_cb(display_, rounder_event_cb, LV_EVENT_INVALIDATE_AREA, NULL);
         const lv_font_t* page_font = status_label_ != nullptr
                                          ? lv_obj_get_style_text_font(status_label_, LV_PART_MAIN)
@@ -211,7 +252,73 @@ public:
     }
 
 private:
+    void AppendNativeChatBubble(const char* role, const char* content) {
+        if (chat_history_box_ == nullptr || role == nullptr || content == nullptr ||
+            content[0] == '\0') {
+            return;
+        }
+        DisplayLockGuard lock(this);
+        if (!lock) return;
+
+        // Cap at 12 bubbles so internal SRAM & LVGL object tree stay tightly bounded
+        constexpr uint32_t kMaxBubbles = 12;
+        while (lv_obj_get_child_cnt(chat_history_box_) >= kMaxBubbles) {
+            lv_obj_t* oldest = lv_obj_get_child(chat_history_box_, 0);
+            if (oldest != nullptr) {
+                lv_obj_del(oldest);
+            } else {
+                break;
+            }
+        }
+
+        const bool is_user = (std::strcmp(role, "user") == 0);
+        const bool is_sys = (std::strcmp(role, "system") == 0);
+
+        lv_obj_t* row = lv_obj_create(chat_history_box_);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_width(row, lv_pct(100));
+        lv_obj_set_height(row, LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row,
+                              is_user ? LV_FLEX_ALIGN_END
+                                      : (is_sys ? LV_FLEX_ALIGN_CENTER : LV_FLEX_ALIGN_START),
+                              LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+
+        lv_obj_t* bubble = lv_obj_create(row);
+        lv_obj_remove_style_all(bubble);
+        lv_obj_set_size(bubble, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_width(bubble, 348, 0);
+        lv_obj_set_style_radius(bubble, 12, 0);
+        lv_obj_set_style_pad_top(bubble, 7, 0);
+        lv_obj_set_style_pad_bottom(bubble, 7, 0);
+        lv_obj_set_style_pad_left(bubble, 12, 0);
+        lv_obj_set_style_pad_right(bubble, 12, 0);
+        lv_obj_set_style_bg_color(
+            bubble, lv_color_hex(is_user ? 0x0C3547 : (is_sys ? 0x111827 : 0x131F36)), 0);
+        lv_obj_set_style_bg_opa(bubble, 235, 0);
+        lv_obj_set_style_border_width(bubble, 1, 0);
+        lv_obj_set_style_border_color(
+            bubble, lv_color_hex(is_user ? 0x22D3EE : (is_sys ? 0x334155 : 0x3B5380)), 0);
+        lv_obj_set_style_border_opa(bubble, 180, 0);
+        lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
+
+        // Do NOT pin a raw lv_font_t* on lbl: LVGL inherits screen's active text_font automatically,
+        // keeping bubble fonts valid across SetTheme() / assets.bin font reloads!
+        lv_obj_t* lbl = lv_label_create(bubble);
+        lv_obj_set_style_text_color(
+            lbl, lv_color_hex(is_user ? 0xE0F9FF : (is_sys ? 0x94A3B8 : 0xF8FAFC)), 0);
+        lv_obj_set_style_text_line_space(lbl, 4, 0);
+        lv_obj_set_width(lbl, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_width(lbl, 322, 0);
+        lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(lbl, content);
+
+        lv_obj_scroll_to_view_recursive(row, LV_ANIM_OFF);
+    }
+
     esp_lcd_touch_handle_t touch_handle_ = nullptr;
+    lv_obj_t* chat_history_box_ = nullptr;
 };
 
 class CustomBacklight : public Backlight {
@@ -413,24 +520,28 @@ private:
         const uint8_t ev = pmic_->PollPowerKeyEvents();
         const int64_t now_ms = esp_timer_get_time() / 1000;
 
-        if (ev & 0x08) {  // AXP2101 PKEY_LONG (~1.0-1.5s hold) -> Toggle Prism Mirror Mode
+        // AXP2101 INTSTS1 (0x49): Bit 2 (0x04) = PKEY_LONG (~1.0-1.5s), Bit 3 (0x08) = PKEY_SHORT!
+        if (ev & 0x04) {  // AXP2101 PKEY_LONG (~1.0-1.5s hold) -> Toggle Prism Mirror Mode
             pwr_pending_clicks_ = 0;
             if (power_save_timer_ != nullptr) power_save_timer_->WakeUp();
+            ESP_LOGI(TAG, "PWR long press (0x%02x) -> TogglePrismMode", ev);
             holofest::HoloFestManager::GetInstance().TogglePrismMode();
             return;
         }
-        if (ev & 0x04) {  // AXP2101 PKEY_SHORT
+        if (ev & 0x08) {  // AXP2101 PKEY_SHORT -> Single click Vol -10%, Double click Cycle HUD
             if (power_save_timer_ != nullptr) power_save_timer_->WakeUp();
             ++pwr_pending_clicks_;
             pwr_last_short_ms_ = now_ms;
             if (pwr_pending_clicks_ >= 2) {
                 pwr_pending_clicks_ = 0;
+                ESP_LOGI(TAG, "PWR double click -> CycleHudMode");
                 holofest::HoloFestManager::GetInstance().CycleHudMode();
                 return;
             }
         }
         if (pwr_pending_clicks_ == 1 && (now_ms - pwr_last_short_ms_) >= 380) {
             pwr_pending_clicks_ = 0;
+            ESP_LOGI(TAG, "PWR single click -> Volume -10%%");
             holofest::HoloFestManager::GetInstance().AdjustOutputVolume(-10);
         }
     }
